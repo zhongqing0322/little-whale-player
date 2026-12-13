@@ -1,0 +1,22 @@
+/build/
+/.mygo/
+mygo_windows_*.syso
+/netease-music-mygo
+/node_modules/
+.DS_Store
+
+# Local profiles, release artifacts and editor state
+.env
+.env.*
+*.log
+*.pfx
+*.pem
+*.zip
+*.exe
+active-profile.txt
+/Profile/
+/Native/
+/曲库/
+/验证/
+/发布验证/
+/最终发布/
