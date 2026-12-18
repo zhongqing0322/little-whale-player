@@ -6,6 +6,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
+	"netease-music-mygo/internal/bilibili"
 	"netease-music-mygo/internal/download"
 	"netease-music-mygo/internal/netease"
 	"netease-music-mygo/internal/player"
@@ -21,6 +22,8 @@ func newTestApp() *app {
 		fullHintAt: time.Unix(1, 0),
 	}
 	a.art = newArtCache(func(func()) {})
+	// Additional providers must never restore the developer's credentials in tests.
+	a.bili = biliMusicState{initialized: true, client: bilibili.New()}
 	albumCounts = func(int64) (netease.Counts, error) { return netease.Counts{}, os.ErrNotExist }
 	// No chorus is asked of NetEase.
 	songChoruses = func([]int64) (map[int64]netease.Chorus, error) { return nil, os.ErrNotExist }

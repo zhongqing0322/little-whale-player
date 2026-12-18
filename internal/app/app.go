@@ -46,10 +46,12 @@ const (
 	// QQ 音乐的歌单与歌曲（ui_qq_page.go）
 	pageQQ
 	pageQQPlaylist
+	pageBilibili
+	pageBiliFolder
 )
 
 func (r route) isSongSearch() bool {
-	return r.page == pageSearch || r.page == pageQQ && r.query != ""
+	return r.page == pageSearch || (r.page == pageQQ || r.page == pageBilibili) && r.query != ""
 }
 
 type route struct {
@@ -87,6 +89,9 @@ type app struct {
 
 	// together is the 一起听 room the listener is in, if any (together.go).
 	together togetherState
+
+	bili         biliMusicState
+	sidebarLists sidebarPlaylistManager
 
 	wh  whaleState // 小鲸鱼播放器's profile, read (whale_state.go)
 	qq  qqLogin    // QQ 音乐's sign-in (ui_qq.go)
@@ -572,7 +577,12 @@ func Run() error {
 		a.pl.QQStatus = a.noteQQAvailability
 		a.pl.PodcastSpeed = a.settings.PodcastSpeed
 		a.pl.SetEffects(a.currentEffects(), false)
-		a.pl.Quality = func(track netease.Track) string { return a.settings.streamQuality(track.QQID > 0) }
+		a.pl.Quality = func(track netease.Track) string {
+			if track.Provider == "bilibili" {
+				return "standard"
+			}
+			return a.settings.streamQuality(track.QQID > 0)
+		}
 		a.useMoreWords()
 		a.useOwnLyrics()
 		a.useMediaCover(false)

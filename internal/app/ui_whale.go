@@ -153,6 +153,9 @@ func (a *app) whalePlaylistGroup(c *ui.Context, title string, collapsed *bool) {
 	}
 	rows.Children(func() {
 		for _, pl := range lists {
+			if a.settings.sidebarPlaylistHidden(localSidebarRef(pl.ID, pl.Name)) {
+				continue
+			}
 			a.whalePlaylistRow(c, pl)
 		}
 	})
@@ -161,7 +164,9 @@ func (a *app) whalePlaylistGroup(c *ui.Context, title string, collapsed *bool) {
 func (a *app) whalePlaylistRow(c *ui.Context, pl whale.Playlist) {
 	selected := a.route.page == pageWhalePlaylist && a.route.text == pl.ID && !a.nowPlaying
 	b := a.sidebarPlaylistButton(c.Key(pl.ID), pl.Name, a.playlistCoverURL(pl.ID), selected, false)
-	a.contextMenu(b, false, func() [][]menuAction { return a.whalePlaylistMenu(pl) }, a.whalePlaylistDetailsHead(pl))
+	a.contextMenu(b, false, func() [][]menuAction {
+		return append(a.whalePlaylistMenu(pl), []menuAction{a.sidebarPlaylistVisibilityAction(localSidebarRef(pl.ID, pl.Name))})
+	}, a.whalePlaylistDetailsHead(pl))
 	if b.Clicked() {
 		a.open(route{page: pageWhalePlaylist, text: pl.ID})
 	}

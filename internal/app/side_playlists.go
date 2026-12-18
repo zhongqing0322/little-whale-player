@@ -337,6 +337,13 @@ func (a *app) keepMinePlaylistOrder(lists []netease.Playlist, from, to int) {
 	}
 	id := order[from]
 	order = slices.Insert(slices.Delete(order, from, from+1), to, id)
+	if len(a.mine) > len(lists) {
+		var full []int64
+		for _, p := range a.orderedMine(a.mine) {
+			full = append(full, p.ID)
+		}
+		order = mergeSidebarPlaylistOrder(full, order)
+	}
 	if a.settings.SidebarPlaylistOrder == nil {
 		a.settings.SidebarPlaylistOrder = make(map[int64][]int64)
 	}

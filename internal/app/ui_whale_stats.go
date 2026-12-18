@@ -58,8 +58,8 @@ func (a *app) whaleStatsPage(c *ui.Context) {
 				}
 			}
 			a.segmentedControl(c.Key("range"), &picked, ranges, true, func(i int) { w.statsRange = days[i]; w.statsCache = nil })
-			sources := []string{"全部来源", "本地", "网易云", "QQ 音乐"}
-			values := []string{"all", whale.SourceLocal, whale.SourceNetease, whale.SourceQQ}
+			sources := []string{"全部来源", "本地", "网易云", "QQ 音乐", "B 站"}
+			values := []string{"all", whale.SourceLocal, whale.SourceNetease, whale.SourceQQ, whale.SourceBilibili}
 			at := 0
 			for i, v := range values {
 				if v == w.statsSource {
@@ -151,18 +151,20 @@ type listeningSource struct {
 	tone      ui.Color
 }
 
-func (a *app) listeningSources(s whale.Summary) [3]listeningSource {
+func (a *app) listeningSources(s whale.Summary) [4]listeningSource {
 	if a.pal.dark {
-		return [3]listeningSource{
+		return [4]listeningSource{
 			{whale.SourceLocal, "本地", s.LocalMS, ui.Hex("#47D4B3")},
 			{whale.SourceNetease, "网易云", s.NetMS, ui.Hex("#FF8A91")},
 			{whale.SourceQQ, "QQ 音乐", s.QQMS, ui.Hex("#8DB4FF")},
+			{whale.SourceBilibili, "B 站", s.BilibiliMS, ui.Hex("#FF9BC3")},
 		}
 	}
-	return [3]listeningSource{
+	return [4]listeningSource{
 		{whale.SourceLocal, "本地", s.LocalMS, ui.Hex("#16876E")},
 		{whale.SourceNetease, "网易云", s.NetMS, ui.Hex("#D65266")},
 		{whale.SourceQQ, "QQ 音乐", s.QQMS, ui.Hex("#4D73CE")},
+		{whale.SourceBilibili, "B 站", s.BilibiliMS, ui.Hex("#D75B94")},
 	}
 }
 
@@ -225,7 +227,7 @@ const listeningPlotHeight = 142
 func listeningTick(trend []whale.Point) float64 {
 	var peak float64
 	for _, point := range trend {
-		peak = max(peak, point.LocalMS+point.NetMS+point.QQMS)
+		peak = max(peak, point.LocalMS+point.NetMS+point.QQMS+point.BilibiliMS)
 	}
 	target := peak / 3
 	for _, seconds := range []float64{1, 2, 5, 10, 15, 30, 60, 120, 300, 600, 900, 1800, 3600, 5400, 7200, 10800, 14400, 21600, 28800, 43200} {
@@ -265,7 +267,7 @@ func (a *app) whaleTrend(c *ui.Context, s whale.Summary) {
 				bar := min(26, slot*0.60)
 				for i, point := range s.Trend {
 					x, y := r.X+float32(i)*slot+(slot-bar)/2, r.Y+r.H
-					for n, ms := range [3]float64{point.LocalMS, point.NetMS, point.QQMS} {
+					for n, ms := range [4]float64{point.LocalMS, point.NetMS, point.QQMS, point.BilibiliMS} {
 						if ms <= 0 {
 							continue
 						}
@@ -279,9 +281,9 @@ func (a *app) whaleTrend(c *ui.Context, s whale.Summary) {
 				ui.Row(c).Height(listeningPlotHeight).Children(func() {
 					for _, point := range s.Trend {
 						ui.Box(c.Key(point.Date)).Grow(1).MinWidth(0).Height(listeningPlotHeight).
-							Tooltip(fmt.Sprintf("%s · %s\n本地 %s\n网易云 %s\nQQ 音乐 %s", point.Date,
-								whaleDuration(point.LocalMS+point.NetMS+point.QQMS), whaleDuration(point.LocalMS),
-								whaleDuration(point.NetMS), whaleDuration(point.QQMS)))
+							Tooltip(fmt.Sprintf("%s · %s\n本地 %s\n网易云 %s\nQQ 音乐 %s\nB 站 %s", point.Date,
+								whaleDuration(point.LocalMS+point.NetMS+point.QQMS+point.BilibiliMS), whaleDuration(point.LocalMS),
+								whaleDuration(point.NetMS), whaleDuration(point.QQMS), whaleDuration(point.BilibiliMS)))
 					}
 				})
 			})

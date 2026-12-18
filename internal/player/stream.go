@@ -69,6 +69,7 @@ type download struct {
 	// song, and jumpFails counts the connections ahead that failed.
 	base      context.Context
 	url       string
+	headers   map[string]string
 	ahead     *fetcher
 	a0, a1    int64
 	noJump    bool
@@ -126,9 +127,15 @@ const (
 // startDownload fetches url, of size bytes if known, into part, a file
 // that keep keeps once it has all come in: or into memory, without one.
 func startDownload(url string, size int64, part *os.File,
-	keep func(string, int64) (string, bool), settle func(string)) *download {
+	keep func(string, int64) (string, bool), settle func(string), headers ...map[string]string) *download {
 	ctx, cancel := context.WithCancel(context.Background())
 	d := &download{size: size, cancel: cancel, users: 2, base: ctx, url: url}
+	if len(headers) > 0 {
+		d.headers = make(map[string]string, len(headers[0]))
+		for k, v := range headers[0] {
+			d.headers[k] = v
+		}
+	}
 	d.cond.L = &d.mu
 	switch {
 	case part != nil:
@@ -313,6 +320,9 @@ func (d *download) fetch(ctx context.Context, f *fetcher, from int64) {
 			return
 		}
 		req.Header.Set("User-Agent", netease.UserAgent)
+		for k, v := range d.headers {
+			req.Header.Set(k, v)
+		}
 		want := http.StatusOK
 		if at > 0 {
 			req.Header.Set("Range", "bytes="+strconv.FormatInt(at, 10)+"-")

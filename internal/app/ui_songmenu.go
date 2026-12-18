@@ -28,6 +28,20 @@ func (a *app) songActions(tr *netease.Track, pid int64) [][]menuAction {
 // songActionsNext is songActions with 下一首播放 or without it: the player
 // bar's menu has it under 音质 instead.
 func (a *app) songActionsNext(tr *netease.Track, pid int64, withNext bool) [][]menuAction {
+	if tr.Provider == "bilibili" {
+		song := *tr
+		groups := [][]menuAction{{
+			{label: "复制歌名", icon: iconCopy, do: func() { copyText(song.Name) }},
+			{label: "复制歌名和歌手", icon: iconCopy, do: func() { copyText(song.Name + " - " + song.ArtistNames()) }},
+		}}
+		if song.BiliBVID != "" {
+			groups[0] = append(groups[0], menuAction{label: "复制 B 站链接", icon: iconLink, do: func() { copyText(song.URL()) }})
+		}
+		if withNext {
+			groups = append([][]menuAction{a.nextActions(song)}, groups...)
+		}
+		return a.withCoverAction(groups, tr)
+	}
 	// A file put in the folder by hand is no NetEase song: only its file
 	// can be acted on. A downloaded song is still one, with its file too.
 	if tr.LocalPath != "" && tr.ID <= 0 {
@@ -35,7 +49,7 @@ func (a *app) songActionsNext(tr *netease.Track, pid int64, withNext bool) [][]m
 		if next := a.nextActions(*tr); withNext && len(next) > 0 {
 			groups = append([][]menuAction{next}, groups...)
 		}
-		return a.withCoverAction(groups, tr)
+		return a.withLocalMusicRemoval(a.withCoverAction(groups, tr), tr)
 	}
 	// The list can move under the menu; the song it names cannot.
 	song := *tr
@@ -52,14 +66,14 @@ func (a *app) songActionsNext(tr *netease.Track, pid int64, withNext bool) [][]m
 			groups = append([][]menuAction{first}, groups...)
 		}
 		groups = append(groups, a.qqPlaylistSongActions(song)...)
-		return a.withCoverAction(groups, tr)
+		return a.withLocalMusicRemoval(a.withCoverAction(groups, tr), tr)
 	}
 	if tr.ProgramID != 0 {
 		groups := a.programActions(tr)
 		if first := a.withComments(next, song); len(first) > 0 {
 			groups = append([][]menuAction{first}, groups...)
 		}
-		return a.withCoverAction(groups, tr)
+		return a.withLocalMusicRemoval(a.withCoverAction(groups, tr), tr)
 	}
 	a.loadDownloads(false)
 	save := menuAction{label: "下载到本机", icon: iconDownload, do: func() { a.startDownload(song) }}
@@ -123,7 +137,7 @@ func (a *app) songActionsNext(tr *netease.Track, pid int64, withNext bool) [][]m
 			}}})
 		}
 	}
-	return groups
+	return a.withLocalMusicRemoval(groups, tr)
 }
 
 // nextActions is 下一首播放 for song, under 一起听 (the user, 2026-12-03),
@@ -274,6 +288,9 @@ func (a *app) songContext(el ui.Element, tr *netease.Track, pid int64) {
 // drive streams as uploaded whatever their membership, so nothing of it is
 // locked or tagged (#253).
 func (a *app) qualityAction(tr *netease.Track) menuAction {
+	if tr != nil && (tr.Provider == "bilibili") {
+		return menuAction{label: "音质", icon: iconHeadset, note: "B 站可用音频", locked: "由 B 站提供当前账号可播放的音频"}
+	}
 	cloud := tr != nil && tr.Privilege != nil && tr.Privilege.Cs
 	qq := tr != nil && tr.QQID > 0
 	var levels []menuAction

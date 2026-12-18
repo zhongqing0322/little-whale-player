@@ -4,7 +4,6 @@ import (
 	"runtime"
 	"time"
 
-	"github.com/egoist/mygo/plugins/glass"
 	"github.com/egoist/mygo/ui"
 
 	"netease-music-mygo/internal/netease"
@@ -128,8 +127,7 @@ func (a *app) view(c *ui.Context) {
 			a.pageDrawerStep(main)
 			main.Children(func() {
 				a.content(c, foreground)
-				// The bars float over the page, which scrolls under them:
-				// positioned, they paint over it.
+				// The page has its own clipped viewport below the fixed toolbar.
 				a.pageTop(c, foreground)
 				a.pageDrawer(c, foreground)
 				a.playerBar(c, foreground)
@@ -145,12 +143,14 @@ func (a *app) view(c *ui.Context) {
 	a.songRecognitionDialog(c)
 	a.loginDialog(c)
 	a.qqLoginDialog(c)
+	a.biliLoginDialog(c)
 	a.playlistNameDialog(c)
 	a.whalePlaylistDialog(c)
 	a.qqPlaylistEditDialog(c)
 	a.stylePickerDialog(c)
 	a.deletePlaylistDialog(c)
 	a.downloadDeleteDialog(c)
+	a.localMusicRemoveDialog(c)
 	a.downloadConfirmDialog(c)
 	a.cloudDeleteDialog(c)
 	a.settingsPanel(c)
@@ -406,7 +406,7 @@ func (a *app) show(r route) {
 	// the page cache holds, which may go before the next page lists one.
 	a.shownTracks = nil
 	a.route = r
-	if r.page == pageSearch || r.page == pageQQ && r.query != "" {
+	if r.isSongSearch() || r.page == pageQQ && r.query != "" {
 		a.query, a.searched = r.query, r
 	}
 	a.seePage(r)
@@ -420,6 +420,14 @@ func (a *app) show(r route) {
 // load loads what the page of r shows, unless it has.
 func (a *app) load(r route) {
 	switch r.page {
+	case pageBilibili:
+		if r.query != "" {
+			a.searchBili(r.query, false)
+		} else {
+			a.loadBiliFolders()
+		}
+	case pageBiliFolder:
+		a.loadBiliFolder(r.id)
 	case pageQQ:
 		l := &a.qql
 		if r.query == "" {
@@ -714,28 +722,11 @@ func (a *app) topShade(el ui.Element) float32 {
 	return el.AnimateTo("shown", target, ui.Animation{Duration: 180 * time.Millisecond})
 }
 
-// pageTop is the strip over the top of a page, what scrolls under it frosted
-// as macOS 26's hard scroll edge does, or, beside a bar of glass that floats,
-// fading away from it, as the soft one does, with no line across the window:
-// it drags the window, and holds the back button once there is a page to go
-// back to.
+// pageTop is a fixed toolbar. Page content is clipped below its bottom edge.
 func (a *app) pageTop(c *ui.Context, foreground float32) {
 	top, _ := a.insets(c)
-	if a.settings.mainGlass() && !a.settings.TopVeil {
-		// The fade lays the page's plain color over what scrolls under the
-		// top, which over the cover's colors shows as a pale band: none,
-		// unless the listener asked for the veil (TopVeil, PR #40).
-		ui.Box(c.Key("top-drag")).Absolute().Top(0).Left(0).Right(0).Height(top).DragWindow()
-	} else if a.settings.mainGlass() || a.settings.barFloats() {
-		edge := ui.Box(c.Key("top-edge")).Absolute().Top(0).Left(0).Right(0).Height(top + 24).PassThrough()
-		edge.Material(glass.ScrollEdge{Background: a.pal.bg})
-		edge.Opacity(a.topShade(edge))
-		ui.Box(c.Key("top-drag")).Absolute().Top(0).Left(0).Right(0).Height(top).DragWindow()
-	} else {
-		edge := ui.Box(c.Key("top-edge")).Absolute().Top(0).Left(0).Right(0).Height(top).DragWindow().
-			Material(glass.ScrollEdge{Hard: true, Background: a.pal.bg})
-		edge.Opacity(a.topShade(edge))
-	}
+	// Share the page backdrop instead of painting a separate toolbar-colored strip.
+	ui.Box(c.Key("top-drag")).Absolute().Top(0).Left(0).Right(0).Height(top).DragWindow()
 	// Toolbar layout boxes pass blank presses down to the title-bar drag region.
 	// The settings, left of the window's own buttons, where apps keep them;
 	// the mini window beside them, at any width (PR #11, kept in 1.3.2).
@@ -801,72 +792,88 @@ func (a *app) content(c *ui.Context, foreground float32) {
 	a.headGone = 1 << 20
 	// Keyed by its route, the page before leaves as this one comes.
 	w, _ := c.Size()
-	page := ui.Box(c.Key(a.route)).Absolute().Top(0).Left(0).Right(a.pageRoomNow(w - a.sideWidth(w))).Bottom(0).Opacity(foreground)
-	a.pageMotion(page)
-	if foreground == 0 {
-		// Global glass has already faded this page out. Keep its keyed
-		// shell and transition, but do not build invisible rows and text
-		// on every frame of Now Playing's reveal. The app owns scrolling
-		// and selection, just as when the settled playback view covers it.
-		return
-	}
-	if url := a.pageArt(); url != "" && !a.settings.mainGlass() {
-		a.pageAura(page, url)
-	}
-	page.Children(func() {
-		switch a.route.page {
-		case pageHome:
-			a.homePage(c)
-		case pageDaily:
-			a.dailyPage(c)
-		case pageCharts:
-			a.chartsPage(c)
-		case pagePlaylist:
-			a.playlistPage(c)
-		case pageSearch:
-			a.searchPage(c)
-		case pageFM:
-			a.fmPage(c)
-		case pageArtist:
-			a.artistPage(c)
-		case pageAlbum:
-			a.albumPage(c)
-		case pageUser:
-			a.userPage(c)
-		case pagePodcast:
-			a.podcastPage(c)
-		case pagePodcasts:
-			a.podcastsPage(c)
-		case pageDownloads:
-			a.downloadsPage(c)
-		case pageRecent:
-			a.recentPage(c)
-		case pageCloud:
-			a.cloudPage(c)
-		case pageLocal:
-			a.localPage(c)
-		case pageStyle:
-			a.stylePage(c)
-		case pageWeek:
-			a.weekPage(c)
-		case pageHistoryDaily:
-			a.historyPage(c)
-		case pageWhaleLibrary:
-			a.whaleLibraryPage(c)
-		case pageWhaleFavorites:
-			a.whaleFavoritesPage(c)
-		case pageWhaleRecent:
-			a.whaleRecentPage(c)
-		case pageWhalePlaylist:
-			a.whalePlaylistPage(c)
-		case pageWhaleStats:
-			a.whaleStatsPage(c)
-		case pageQQ:
-			a.qqPage(c)
-		case pageQQPlaylist:
-			a.qqPlaylistPage(c)
+	top, _ := a.insets(c)
+	viewport := ui.Box(c.Key("page-viewport")).Absolute().Top(top).Left(0).
+		Right(a.pageRoomNow(w - a.sideWidth(w))).Bottom(0).Clip()
+	viewport.Children(func() {
+		// Retain page coordinates and scroll offsets while clipping both paint and
+		// input at the toolbar boundary. Existing headers keep their original spacing.
+		page := ui.Box(c.Key(a.route)).Absolute().Top(-top).Left(0).Right(0).Bottom(0).Opacity(foreground)
+		a.pageMotion(page)
+		if foreground == 0 {
+			// Global glass has already faded this page out. Keep its keyed
+			// shell and transition, but do not build invisible rows and text
+			// on every frame of Now Playing's reveal. The app owns scrolling
+			// and selection, just as when the settled playback view covers it.
+			return
 		}
+		if url := a.pageArt(); url != "" && !a.settings.mainGlass() {
+			a.pageAura(page, url)
+		}
+		page.Children(func() {
+			switch a.route.page {
+			case pageHome:
+				a.homePage(c)
+			case pageDaily:
+				a.dailyPage(c)
+			case pageCharts:
+				a.chartsPage(c)
+			case pagePlaylist:
+				a.playlistPage(c)
+			case pageSearch:
+				a.searchPage(c)
+			case pageFM:
+				a.fmPage(c)
+			case pageArtist:
+				a.artistPage(c)
+			case pageAlbum:
+				a.albumPage(c)
+			case pageUser:
+				a.userPage(c)
+			case pagePodcast:
+				a.podcastPage(c)
+			case pagePodcasts:
+				a.podcastsPage(c)
+			case pageDownloads:
+				a.downloadsPage(c)
+			case pageRecent:
+				a.recentPage(c)
+			case pageCloud:
+				a.cloudPage(c)
+			case pageLocal:
+				a.localPage(c)
+			case pageStyle:
+				a.stylePage(c)
+			case pageWeek:
+				a.weekPage(c)
+			case pageHistoryDaily:
+				a.historyPage(c)
+			case pageWhaleLibrary:
+				a.whaleLibraryPage(c)
+			case pageWhaleFavorites:
+				a.whaleFavoritesPage(c)
+			case pageWhaleRecent:
+				a.whaleRecentPage(c)
+			case pageWhalePlaylist:
+				a.whalePlaylistPage(c)
+			case pageWhaleStats:
+				a.whaleStatsPage(c)
+			case pageQQ:
+				a.qqPage(c)
+			case pageQQPlaylist:
+				a.qqPlaylistPage(c)
+			case pageBilibili:
+				a.biliPage(c)
+			case pageBiliFolder:
+				a.biliFolderPage(c)
+			}
+		})
 	})
+	// Fade only the scrollable layer into the shared backdrop. The toolbar and
+	// its hit areas remain outside this layer, and the clip still stops rows.
+	if shown := easeRange(a.headGone, 0, 24); a.underTop && shown > 0 {
+		viewport.Effect(scrollEdgeFade{depth: 24, top: shown})
+	}
 }
 
 // centered shows a message, with a retry button if retry is set: what a

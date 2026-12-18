@@ -528,6 +528,7 @@ func (a *app) myPlaylists(c *ui.Context, title string, lists []netease.Playlist,
 		}
 		return
 	}
+	lists = a.visibleNeteaseSidebar(lists)
 	var create func()
 	if mine {
 		create = func() { a.newPlaylist(nil) }
@@ -606,10 +607,16 @@ func (a *app) playlistButton(c *ui.Context, pl *netease.Playlist, mine, sortable
 	b := a.sidebarPlaylistButton(c.Key(pl.ID), pl.Name, pl.Cover(), a.route.page == pagePlaylist && a.route.id == pl.ID && !a.nowPlaying, sortable)
 	switch {
 	case mine && pl.SpecialType != 5:
-		a.contextMenu(b, false, func() [][]menuAction { return a.playlistMenu(pl) }, a.playlistDetailsHead(pl))
+		a.contextMenu(b, false, func() [][]menuAction {
+			return append(a.playlistMenu(pl), []menuAction{a.sidebarPlaylistVisibilityAction(a.neteaseSidebarRef(pl.ID, pl.Name))})
+		}, a.playlistDetailsHead(pl))
 	case !mine:
 		a.contextMenu(b, false, func() [][]menuAction {
-			return [][]menuAction{{{label: "取消收藏", icon: iconX, do: func() { a.toggleSaved(*pl) }}, a.shareAction(pl)}}
+			return [][]menuAction{{{label: "取消收藏", icon: iconX, do: func() { a.toggleSaved(*pl) }}, a.shareAction(pl)}, {a.sidebarPlaylistVisibilityAction(a.neteaseSidebarRef(pl.ID, pl.Name))}}
+		}, a.playlistDetailsHead(pl))
+	default:
+		a.contextMenu(b, false, func() [][]menuAction {
+			return [][]menuAction{{a.sidebarPlaylistVisibilityAction(a.neteaseSidebarRef(pl.ID, pl.Name))}}
 		}, a.playlistDetailsHead(pl))
 	}
 	if b.Clicked() {

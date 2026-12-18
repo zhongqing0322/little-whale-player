@@ -790,6 +790,7 @@ func (a *app) settingsPage(k *settingsKit, category settingsCategory) {
 }
 
 func (a *app) settingsAccountPage(k *settingsKit) {
+	a.initBili()
 	k.group("音乐账号", func() {
 		nickname, avatar := "", ""
 		if a.profile != nil {
@@ -797,6 +798,7 @@ func (a *app) settingsAccountPage(k *settingsKit) {
 		}
 		a.musicAccountRow(k, "netease", "网易云音乐", nickname, avatar, iconNote, a.openLogin, a.askSignOut)
 		a.musicAccountRow(k, "qq", "QQ 音乐", qqName, a.qq.avatar, iconHeadset, a.openQQLogin, a.askQQSignOut)
+		a.musicAccountRow(k, "bilibili", "B 站", a.bili.profile.Name, "", iconHeadset, a.openBiliLogin, a.signOutBili)
 	})
 	k.group("听歌时长同步", func() {
 		a.scrobbleRow(k)
@@ -825,7 +827,8 @@ func (a *app) musicAccountRow(k *settingsKit, key, platform, nickname, avatar st
 				ui.Text(c, status).FontSize(12).TextColor(ink.muted).SingleLine()
 			})
 			if nickname == "" {
-				if settingButton(c.Key("login"), ink, "扫码登录…", nil, false, false).Clicked() {
+				label := "扫码登录…"
+				if settingButton(c.Key("login"), ink, label, nil, false, false).Clicked() {
 					a.settingsView.open = false
 					login()
 				}

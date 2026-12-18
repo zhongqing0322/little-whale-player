@@ -356,6 +356,8 @@ type settings struct {
 	SideOrder  []string `json:"sideOrder,omitempty"`
 	SideHidden []string `json:"sideHidden,omitempty"`
 	SideFolded []string `json:"sideFolded,omitempty"`
+	// HiddenSidebarPlaylists affects navigation only, scoped to provider/account.
+	HiddenSidebarPlaylists map[string]sidebarPlaylistRef `json:"hiddenSidebarPlaylists,omitempty"`
 	// HomeOrder is the order of the home page's sections, by homeSection
 	// id; HomeHidden those it does not show (#228).
 	HomeOrder  []string `json:"homeOrder,omitempty"`

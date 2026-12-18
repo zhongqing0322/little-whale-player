@@ -1,0 +1,618 @@
+package app
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/ui"
+	"netease-music-mygo/internal/bilibili"
+	"netease-music-mygo/internal/netease"
+	"netease-music-mygo/internal/whale"
+	"rsc.io/qr"
+)
+
+type biliMusicState struct {
+	initialized             bool
+	client                  *bilibili.Client
+	profile                 bilibili.Profile
+	folders                 []bilibili.Folder
+	collapsed               bool
+	loaded, loading         bool
+	err                     string
+	accountVersion          uint64
+	query                   string
+	search                  []netease.Track
+	searching, searchLoaded bool
+	searchErr               string
+	searchPage, total       int
+	searchVersion           uint64
+	openID                  int64
+	openName, openCover     string
+	tracks                  []netease.Track
+	tracksLoaded            bool
+	trackErr                string
+	request                 uint64
+	readCancel              context.CancelFunc
+	login                   biliLoginState
+}
+type biliLoginState struct {
+	open        bool
+	gen         uint64
+	code        *qr.Code
+	status, err string
+	cancel      context.CancelFunc
+}
+
+var biliCredentialPath = func() (string, error) {
+	dir, err := mygo.App.Path(mygo.PathUserData)
+	return filepath.Join(dir, "bilibili-session.json"), err
+}
+
+func readBiliCredential() (bilibili.Session, error) {
+	var s bilibili.Session
+	var raw []byte
+	var err error
+	if mygo.IsDev() {
+		var path string
+		path, err = biliCredentialPath()
+		if err == nil {
+			raw, err = os.ReadFile(path)
+		}
+	} else {
+		raw, err = mygo.Secrets.Get("little-whale-bilibili")
+	}
+	if err != nil {
+		return s, err
+	}
+	err = json.Unmarshal(raw, &s)
+	return s, err
+}
+func saveBiliCredential(s bilibili.Session) error {
+	raw, err := json.Marshal(s)
+	if err != nil {
+		return err
+	}
+	if !mygo.IsDev() {
+		return mygo.Secrets.Set("little-whale-bilibili", raw)
+	}
+	path, err := biliCredentialPath()
+	if err != nil {
+		return err
+	}
+	return writeFileAtomic(path, raw, 0600)
+}
+func deleteBiliCredential() error {
+	if !mygo.IsDev() {
+		err := mygo.Secrets.Delete("little-whale-bilibili")
+		if errors.Is(err, mygo.ErrSecretNotFound) {
+			return nil
+		}
+		return err
+	}
+	path, err := biliCredentialPath()
+	if err != nil {
+		return err
+	}
+	err = os.Remove(path)
+	if os.IsNotExist(err) {
+		return nil
+	}
+	return err
+}
+func (a *app) initBili() {
+	l := &a.bili
+	if l.initialized {
+		return
+	}
+	l.initialized = true
+	l.client = bilibili.Default
+	if session, err := readBiliCredential(); err == nil && session.UID > 0 && len(session.Cookies) > 0 {
+		l.client.Restore(session)
+		l.profile = bilibili.Profile{Name: session.Name, UID: session.UID, LoggedIn: true}
+	}
+}
+func (a *app) saveBiliSession() {
+	s := a.bili.client.Session()
+	s.Name, s.UID = a.bili.profile.Name, a.bili.profile.UID
+	if err := saveBiliCredential(s); err != nil {
+		a.say("bili-save", "登录成功，但 B 站登录状态未能保存")
+	}
+}
+
+func (a *app) openBiliLogin() {
+	a.initBili()
+	l := &a.bili
+	if l.login.cancel != nil {
+		l.login.cancel()
+	}
+	gen := l.login.gen + 1
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
+	l.login = biliLoginState{open: true, gen: gen, cancel: cancel, status: "正在获取二维码…"}
+	go func() {
+		defer cancel()
+		client := bilibili.New()
+		v, err := client.BeginLogin(ctx)
+		var code *qr.Code
+		if err == nil {
+			code, err = qr.Encode(v.URL, qr.M)
+		}
+		a.post(func() {
+			if l.login.gen != gen || !l.login.open {
+				return
+			}
+			if err != nil {
+				l.login.err = err.Error()
+				return
+			}
+			l.login.code = code
+			l.login.status = "用哔哩哔哩手机端扫码，并确认登录"
+		})
+		if err != nil {
+			return
+		}
+		for {
+			select {
+			case <-ctx.Done():
+				a.biliLoginError(gen, "二维码已过期，请刷新")
+				return
+			case <-time.After(2 * time.Second):
+			}
+			state, err := client.PollLogin(ctx, v.Key)
+			if err != nil {
+				a.biliLoginError(gen, err.Error())
+				return
+			}
+			switch state {
+			case 0:
+				profile, err := client.Account(ctx)
+				if err != nil || !profile.LoggedIn {
+					a.biliLoginError(gen, "B 站账号信息读取失败，请重试")
+					return
+				}
+				a.post(func() {
+					if l.login.gen != gen || !l.login.open {
+						return
+					}
+					l.client.Restore(client.Session())
+					l.profile = profile
+					l.login.open = false
+					l.accountVersion++
+					l.request++
+					if l.readCancel != nil {
+						l.readCancel()
+					}
+					l.folders, l.tracks = nil, nil
+					if a.route.page == pageBiliFolder {
+						a.open(route{page: pageBilibili})
+					}
+					l.loaded = false
+					l.loading = false
+					l.err = ""
+					a.saveBiliSession()
+					a.loadBiliFolders()
+					a.say("bili-login", "已登录 B 站")
+				})
+				return
+			case 86038:
+				a.biliLoginError(gen, "二维码已过期，请刷新")
+				return
+			case 86090:
+				a.post(func() {
+					if l.login.gen == gen && l.login.open {
+						l.login.status = "扫描成功，请在手机上确认"
+					}
+				})
+			}
+		}
+	}()
+}
+func (a *app) biliLoginError(gen uint64, message string) {
+	a.post(func() {
+		if a.bili.login.gen == gen && a.bili.login.open {
+			a.bili.login.err = message
+		}
+	})
+}
+func (a *app) biliLoginDialog(c *ui.Context) {
+	q := &a.bili.login
+	if !q.open {
+		if q.cancel != nil {
+			q.cancel()
+			q.cancel = nil
+		}
+		return
+	}
+	p := a.pal
+	a.dialog(c, "bili-login", 0.35, &q.open, func(panel ui.Element) {
+		a.dialogPane(panel, 26, false)
+		panel.Width(340).Padding(28, 28, 26, 28).Gap(6).AlignItems(ui.Center)
+		ui.Text(c, "登录 B 站").FontSize(20).FontWeight(700)
+		sub := q.status
+		if q.err != "" {
+			sub = q.err
+		}
+		ui.Text(c, sub).FontSize(13).TextColor(p.muted).TextAlign(ui.Center).Margin(0, 0, 14, 0)
+		ui.Box(c.Key("bili-qr")).Size(212, 212).Radius(14).Background(white).Border(1, p.hairline).Label("B 站登录二维码").Children(func() {
+			if q.code != nil {
+				opacity := float32(1)
+				if q.err != "" {
+					opacity = 0.12
+				}
+				ui.Box(c).Absolute().Top(0).Left(0).Right(0).Bottom(0).Opacity(opacity).Draw(func(pt *ui.Painter, r ui.Rect) { drawQR(pt, r, q.code, 14) })
+			} else if q.err == "" {
+				s := shimmer{base: ui.RGBA(0, 0, 0, 0.08), sheen: ui.RGBA(0, 0, 0, 0.03)}.in(c)
+				qrSkeleton(c, s, 14).Absolute().Top(0).Left(0).Right(0).Bottom(0)
+			}
+			if q.err != "" {
+				ui.Column(c).Absolute().Top(0).Left(0).Right(0).Bottom(0).Center().Children(func() {
+					if pillButton(c.Key("bili-refresh"), iconRefresh, "刷新二维码", p.accent, p.onAccent).Clicked() {
+						a.openBiliLogin()
+					}
+				})
+			}
+		})
+		ui.Text(c, "登录后，你的收藏夹将在左侧显示").FontSize(11.5).TextColor(p.faint).Margin(16, 0, 0, 0)
+	})
+}
+
+func (a *app) signOutBili() {
+	a.initBili()
+	l := &a.bili
+	if err := deleteBiliCredential(); err != nil {
+		a.say("bili-logout", "登录状态未能清除，请重试")
+		return
+	}
+	if l.login.cancel != nil {
+		l.login.cancel()
+	}
+	if l.readCancel != nil {
+		l.readCancel()
+	}
+	l.login.gen++
+	l.login.open = false
+	l.request++
+	l.accountVersion++
+	l.searchVersion++
+	l.client.Logout()
+	l.profile = bilibili.Profile{}
+	l.folders = nil
+	l.loaded, l.loading = false, false
+	l.err = ""
+	l.searching = false
+	if a.route.page == pageBiliFolder {
+		a.open(route{page: pageBilibili})
+		l.tracks = nil
+	}
+	a.say("bili-logout", "已退出 B 站账号")
+}
+func (a *app) loadBiliFolders() {
+	a.initBili()
+	l := &a.bili
+	if !l.profile.LoggedIn || l.loaded || l.loading || l.err != "" {
+		return
+	}
+	l.loading = true
+	version := l.accountVersion
+	client := l.client
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		defer cancel()
+		profile, err := client.Account(ctx)
+		var folders []bilibili.Folder
+		if err == nil && profile.LoggedIn {
+			folders, err = client.Folders(ctx, profile.UID)
+		} else if err == nil {
+			err = errors.New("B 站登录已失效，请重新扫码登录")
+		}
+		a.post(func() {
+			if version != l.accountVersion {
+				return
+			}
+			l.loading = false
+			if err != nil {
+				l.err = err.Error()
+				var api *bilibili.APIError
+				if errors.As(err, &api) && api.Code == -101 {
+					l.profile = bilibili.Profile{}
+					l.folders = nil
+					l.client.Logout()
+				}
+				return
+			}
+			l.profile = profile
+			l.folders, l.loaded = folders, true
+			a.saveBiliSession()
+		})
+	}()
+}
+func (a *app) biliSidebar(c *ui.Context, title string) {
+	a.initBili()
+	l := &a.bili
+	if !l.profile.LoggedIn {
+		return
+	}
+	a.loadBiliFolders()
+	a.sidebarPlaylistHeader(c, title, &l.collapsed, nil)
+	if l.collapsed {
+		return
+	}
+	rows := ui.Column(c.Key(title + "-rows")).Gap(sidePlaylistGap)
+	if a.motion > motionOff {
+		rows.Transition(ui.ElementTransition{Animation: &motionPane, Enter: &ui.Motion{Collapse: true}, Exit: &ui.Motion{Collapse: true}})
+	}
+	rows.Children(func() {
+		if l.err != "" {
+			if ui.Button(c.Key("bili-folder-retry"), "重试收藏夹").Clicked() {
+				l.err = ""
+				a.loadBiliFolders()
+			}
+			return
+		}
+		if len(l.folders) == 0 {
+			message := "暂无收藏夹"
+			if l.loading {
+				message = "正在读取…"
+			}
+			ui.Text(c, message).FontSize(11.5).TextColor(a.pal.faint).Padding(6, 10)
+		}
+		for _, entry := range l.folders {
+			folder := entry
+			if a.settings.sidebarPlaylistHidden(a.biliSidebarRef(folder.ID, folder.Name)) {
+				continue
+			}
+			selected := a.route.page == pageBiliFolder && a.route.id == folder.ID && !a.nowPlaying
+			button := a.sidebarPlaylistButton(c.Key(folder.ID), folder.Name, folder.Cover, selected, false)
+			a.contextMenu(button, false, func() [][]menuAction {
+				return [][]menuAction{{a.sidebarPlaylistVisibilityAction(a.biliSidebarRef(folder.ID, folder.Name))}}
+			}, nil)
+			if button.Clicked() {
+				a.openBiliFolder(folder)
+			}
+		}
+	})
+}
+func (a *app) openBiliFolder(folder bilibili.Folder) {
+	a.bili.openName, a.bili.openCover = folder.Name, folder.Cover
+	a.open(route{page: pageBiliFolder, id: folder.ID})
+}
+func (a *app) loadBiliFolder(id int64) {
+	a.initBili()
+	l := &a.bili
+	if l.readCancel != nil {
+		l.readCancel()
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
+	l.readCancel = cancel
+	l.openID = id
+	l.tracks = nil
+	l.tracksLoaded = false
+	l.trackErr = ""
+	l.request++
+	version := l.request
+	client := l.client
+	for _, p := range l.folders {
+		if p.ID == id {
+			l.openName, l.openCover = p.Name, p.Cover
+		}
+	}
+	go func() {
+		defer cancel()
+		var tracks []netease.Track
+		var info bilibili.Folder
+		var err error
+		for page := 1; page <= 500; page++ {
+			var resources bilibili.FolderPage
+			resources, err = client.FolderResources(ctx, id, page)
+			if err != nil {
+				break
+			}
+			if page == 1 {
+				info = resources.Info
+			}
+			var videos []bilibili.SearchVideo
+			for _, v := range resources.Items {
+				videos = append(videos, bilibili.SearchVideo{ID: v.ID, BVID: v.BVID, Title: v.Title, Cover: v.Cover, Artist: v.Upper.Name, Duration: fmt.Sprintf("%d:%02d", v.Duration/60, v.Duration%60)})
+			}
+			tracks = append(tracks, biliTracks(videos)...)
+			if !resources.HasMore || len(resources.Items) == 0 {
+				break
+			}
+			if page == 500 {
+				err = errors.New("收藏夹内容过多，暂未能完整读取")
+			}
+		}
+		a.post(func() {
+			if version != l.request {
+				return
+			}
+			if err != nil {
+				l.trackErr = err.Error()
+				return
+			}
+			l.tracks, l.tracksLoaded = tracks, true
+			if info.Name != "" {
+				l.openName = info.Name
+			}
+			if info.Cover != "" {
+				l.openCover = info.Cover
+				for i := range l.folders {
+					if l.folders[i].ID == id {
+						l.folders[i].Cover = info.Cover
+					}
+				}
+			} else if len(tracks) > 0 {
+				l.openCover = tracks[0].Album.PicURL
+			}
+		})
+	}()
+}
+func biliTracks(videos []bilibili.SearchVideo) []netease.Track {
+	out := make([]netease.Track, 0, len(videos))
+	for _, v := range videos {
+		id := bilibili.BVID(v.BVID)
+		key := id
+		if key == "" {
+			if v.ID == 0 {
+				continue
+			}
+			key = fmt.Sprintf("unavailable:%d", v.ID)
+		}
+		var seconds int64
+		for _, part := range strings.Split(v.Duration, ":") {
+			n, _ := strconv.ParseInt(strings.TrimSpace(part), 10, 64)
+			seconds = seconds*60 + n
+		}
+		out = append(out, netease.Track{ID: whale.ID("bilibili:" + key), Provider: "bilibili", BiliBVID: id, Name: v.Title, Artists: []netease.Artist{{Name: v.Artist}}, Album: netease.Album{PicURL: v.Cover}, Duration: seconds * 1000})
+	}
+	return out
+}
+func (a *app) biliFolderPage(c *ui.Context) {
+	l := &a.bili
+	if l.trackErr != "" {
+		a.centered(c, l.trackErr, func() { a.loadBiliFolder(a.route.id) })
+		return
+	}
+	if !l.tracksLoaded {
+		a.centered(c, "正在读取收藏夹…", nil)
+		return
+	}
+	a.toolRows(c, l.tracks, true, func(c *ui.Context) {
+		a.playlistDetailHeader(c, "B 站收藏夹", l.openName, whaleSongCount(len(l.tracks)), "", func() { a.whaleListCover(c, fmt.Sprintf("bilibili:%d", a.route.id), l.openCover, "") }, func() { a.providerPlaylistControls(c, l.tracks, nil, nil) }, nil)
+	})
+}
+func (a *app) openBiliSearch(query string) {
+	query = strings.TrimSpace(query)
+	if query == "" {
+		return
+	}
+	a.rememberSearch(query)
+	a.dismissSuggestions()
+	r := route{page: pageBilibili, query: query, kind: netease.SearchSongs}
+	if a.route == r {
+		a.searchBili(query, false)
+	} else {
+		a.open(r)
+	}
+}
+func (a *app) searchBili(query string, more bool) {
+	a.initBili()
+	l := &a.bili
+	if more && l.searching {
+		return
+	}
+	l.searchVersion++
+	version := l.searchVersion
+	l.searching = true
+	l.searchErr = ""
+	if !more {
+		l.search = nil
+		l.searchPage = 0
+		l.searchLoaded = false
+	}
+	page := l.searchPage + 1
+	client := l.client
+	go func() {
+		var videos []bilibili.SearchVideo
+		var err error
+		total := 0
+		if id := bilibili.BVID(query); id != "" {
+			var v bilibili.Video
+			v, err = client.Video(context.Background(), id)
+			if err == nil {
+				videos = []bilibili.SearchVideo{{BVID: v.BVID, Title: v.Title, Artist: v.Owner.Name, Cover: v.Cover, Duration: fmt.Sprintf("%d:%02d", v.Duration/60, v.Duration%60)}}
+				total = 1
+			}
+		} else {
+			videos, total, err = client.Search(context.Background(), query, page)
+		}
+		a.post(func() {
+			if version != l.searchVersion {
+				return
+			}
+			l.searching = false
+			if err != nil {
+				l.searchErr = err.Error()
+				return
+			}
+			l.search = append(l.search, biliTracks(videos)...)
+			l.searchPage, l.total, l.searchLoaded = page, total, true
+			if len(videos) == 0 {
+				l.total = len(l.search)
+			}
+		})
+	}()
+}
+func (a *app) biliPage(c *ui.Context) {
+	a.initBili()
+	l := &a.bili
+	if a.route.query != "" {
+		a.toolRows(c, l.search, true, func(c *ui.Context) { a.searchControls(c, a.route, l.searchLoaded, len(l.search) > 0, l.total) }, func(c *ui.Context) {
+			if l.searchErr != "" {
+				ui.Text(c, l.searchErr).TextColor(a.pal.muted)
+				if ui.Button(c, "重试").Clicked() {
+					a.searchBili(a.route.query, false)
+				}
+			} else if l.searching {
+				ui.Text(c, "正在搜索 B 站…").TextColor(a.pal.muted)
+			} else if len(l.search) < l.total {
+				if ui.Button(c, "加载更多").Clicked() {
+					a.searchBili(a.route.query, true)
+				}
+			} else if len(l.search) == 0 && l.searchLoaded {
+				a.empty(c, "没有找到相关视频")
+			}
+		})
+		return
+	}
+	if !l.profile.LoggedIn {
+		a.centered(c, "登录 B 站后查看收藏夹", func() { a.openSettingsAt(settingsAccount) })
+		return
+	}
+	a.loadBiliFolders()
+	a.scrollPage(c, func() {
+		a.heading(c, "收藏夹", l.profile.Name)
+		if l.err != "" {
+			ui.Text(c, l.err).TextColor(a.pal.muted)
+			if pillButton(c.Key("bili-retry"), iconRefresh, "重试", a.pal.accent, a.pal.onAccent).Clicked() {
+				l.err = ""
+				a.loadBiliFolders()
+			}
+			return
+		}
+		if l.loading {
+			ui.Text(c, "正在读取收藏夹…").TextColor(a.pal.muted)
+			return
+		}
+		fill, edge := a.cardColors()
+		ui.Column(c).Radius(14).Background(fill).Border(1, edge).Clip().Children(func() {
+			for _, entry := range l.folders {
+				folder := entry
+				row := ui.ButtonBase(c.Key(folder.ID)).Height(52).Padding(0, 14).Gap(12).AlignItems(ui.Center)
+				if row.Hovered() {
+					row.Background(a.pal.hover)
+				}
+				row.Children(func() {
+					a.cover(c, folder.Cover, 80, 36, 6)
+					ui.Column(c).Grow(1).MinWidth(0).Gap(2).Children(func() {
+						ui.Text(c, folder.Name).FontSize(13).FontWeight(500)
+						ui.Textf(c, "%d 个视频", folder.Count).FontSize(11.5).TextColor(a.pal.muted)
+					})
+				})
+				if row.Clicked() {
+					a.openBiliFolder(folder)
+				}
+			}
+		})
+		if len(l.folders) == 0 {
+			a.empty(c, "这个 B 站账号还没有收藏夹")
+		}
+	})
+}

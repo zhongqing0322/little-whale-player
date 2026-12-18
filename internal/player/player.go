@@ -15,6 +15,7 @@ import (
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/audio"
 
+	"netease-music-mygo/internal/bilibili"
 	"netease-music-mygo/internal/local"
 	"netease-music-mygo/internal/lyrics"
 	"netease-music-mygo/internal/netease"
@@ -1347,7 +1348,13 @@ func (p *Player) openContext(ctx context.Context, t netease.Track, level string)
 		p.Cache.remove(path)
 	}
 	var err error
-	if t.QQID != 0 {
+	if t.Provider == "bilibili" {
+		var media bilibili.Media
+		media, err = bilibili.Default.Audio(ctx, t.BiliBVID, t.BiliCID)
+		if err == nil {
+			info = &netease.Stream{URL: media.URL, Type: media.Type, Size: media.Size, Level: "standard", Headers: map[string]string{"User-Agent": bilibili.UserAgent, "Referer": bilibili.Referer}}
+		}
+	} else if t.QQID != 0 {
 		var media *qqmusic.Stream
 		media, err = qqmusic.SongURLForTrackContext(ctx, qqCatalogTrack(t), level)
 		if err == nil {

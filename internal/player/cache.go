@@ -131,10 +131,10 @@ func (c *Cache) download(id int64, st *netease.Stream) *download {
 	part := c.part(st)
 	if part == nil {
 		part, _ = os.CreateTemp("", streamSpools)
-		return startDownload(st.URL, st.Size, part, nil, nil)
+		return startDownload(st.URL, st.Size, part, nil, nil, st.Headers)
 	}
 	keep, settle := c.keeper(id, st)
-	return startDownload(st.URL, st.Size, part, keep, settle)
+	return startDownload(st.URL, st.Size, part, keep, settle, st.Headers)
 }
 
 // part makes a file for a song of the stream st to come into, or returns

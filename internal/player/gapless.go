@@ -222,6 +222,9 @@ func FetchLyrics(t netease.Track, of func(id int64) (netease.LyricTexts, error))
 	if lines := ownLyrics(t); len(lines) > 0 {
 		return lines, nil
 	}
+	if t.Provider == "bilibili" {
+		return lyrics.FromText(t.InlineLyrics), nil
+	}
 	if t.QQID != 0 {
 		lrc, translation, timed, err := qqLyricsOf(qqCatalogTrack(t))
 		return lyrics.BuildQRC(lrc, translation, timed), err

@@ -14,9 +14,10 @@ import (
 
 // Source names, as the client writes them into both of its files.
 const (
-	SourceLocal   = "local"
-	SourceNetease = "netease"
-	SourceQQ      = "qqmusic"
+	SourceLocal    = "local"
+	SourceNetease  = "netease"
+	SourceQQ       = "qqmusic"
+	SourceBilibili = "bilibili"
 )
 
 // TrackUse is how long one song was listened to, on one day.
@@ -319,10 +320,11 @@ func groupThousands(n int64) string {
 
 // Point is one column of the trend chart.
 type Point struct {
-	Date    string  `json:"date"`
-	LocalMS float64 `json:"localMs"`
-	NetMS   float64 `json:"neteaseMs"`
-	QQMS    float64 `json:"qqmusicMs"`
+	BilibiliMS float64 `json:"bilibiliMs"`
+	Date       string  `json:"date"`
+	LocalMS    float64 `json:"localMs"`
+	NetMS      float64 `json:"neteaseMs"`
+	QQMS       float64 `json:"qqmusicMs"`
 }
 
 // Row is one song of the ranking.
@@ -338,6 +340,7 @@ type Row struct {
 
 // Summary is what the statistics page shows for a range and a source.
 type Summary struct {
+	BilibiliMS   float64 `json:"bilibiliMs"`
 	TotalMS      float64 `json:"totalMs"`
 	LocalMS      float64 `json:"localMs"`
 	NetMS        float64 `json:"neteaseMs"`
@@ -378,7 +381,7 @@ func (s *Stats) Summary(r Range, now time.Time) Summary {
 
 	songs := map[string]*Row{}
 	daily := map[string]*Point{}
-	var local, net, qq float64
+	var local, net, qq, bili float64
 	days := 0
 	for date, day := range s.Days {
 		if date < firstDay || date > lastDay {
@@ -390,6 +393,8 @@ func (s *Stats) Summary(r Range, now time.Time) Summary {
 				continue
 			}
 			switch t.Source {
+			case SourceBilibili:
+				point.BilibiliMS += t.MS
 			case SourceNetease:
 				point.NetMS += t.MS
 			case SourceQQ:
@@ -408,7 +413,8 @@ func (s *Stats) Summary(r Range, now time.Time) Summary {
 		local += point.LocalMS
 		net += point.NetMS
 		qq += point.QQMS
-		if point.LocalMS+point.NetMS+point.QQMS > 0 {
+		bili += point.BilibiliMS
+		if point.LocalMS+point.NetMS+point.QQMS+point.BilibiliMS > 0 {
 			days++
 		}
 		daily[date] = point
@@ -441,6 +447,7 @@ func (s *Stats) Summary(r Range, now time.Time) Summary {
 			totals[key].LocalMS += v.LocalMS
 			totals[key].NetMS += v.NetMS
 			totals[key].QQMS += v.QQMS
+			totals[key].BilibiliMS += v.BilibiliMS
 		}
 	}
 	trend := make([]Point, 0, len(order))
@@ -448,7 +455,7 @@ func (s *Stats) Summary(r Range, now time.Time) Summary {
 		trend = append(trend, *totals[key])
 	}
 	return Summary{
-		TotalMS: local + net + qq, LocalMS: local, NetMS: net, QQMS: qq,
+		TotalMS: local + net + qq + bili, LocalMS: local, NetMS: net, QQMS: qq, BilibiliMS: bili,
 		ListenedDays: days, TrackCount: len(songs), Trend: trend, Monthly: monthly,
 		Top: top, StartedAt: s.StartedAt,
 	}

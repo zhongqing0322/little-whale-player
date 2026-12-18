@@ -473,10 +473,11 @@ func (a *app) songsBar(c *ui.Context, tracks []netease.Track, liked bool, foregr
 		ui.Spacer(c)
 		qq := a.route.page == pageQQ || a.route.page == pageQQPlaylist || a.route.page == pageDaily && (a.route.text == dailyQQSource || a.route.text == qqRadarSource)
 		localList := a.route.page == pageWhalePlaylist
-		local := localList || a.route.page == pageWhaleLibrary || a.route.page == pageWhaleFavorites || a.route.page == pageWhaleRecent
+		local := localList || a.route.page == pageWhaleLibrary || a.route.page == pageWhaleFavorites || a.route.page == pageWhaleRecent || a.route.page == pageLocal
+		external := a.route.page == pageBiliFolder
 		var buttons []ui.Element
 		var download, like, toList ui.Element
-		if !qq && !local {
+		if !qq && !local && !external {
 			download = pillButton(c.Key("batch-download"), iconDownload, "下载", pal.accent, pal.onAccent)
 			likeLabel, likeIcon := "喜欢", iconHeart
 			if liked {
@@ -488,7 +489,7 @@ func (a *app) songsBar(c *ui.Context, tracks []netease.Track, liked bool, foregr
 		next := pillButton(c.Key("batch-next"), iconNext, "下一首播放", pal.hover.Over(pal.bg), pal.text)
 		queue := pillButton(c.Key("batch-queue"), iconQueue, "加入队列", pal.hover.Over(pal.bg), pal.text)
 		buttons = append(buttons, next, queue)
-		if !qq {
+		if !qq && !external {
 			toList = pillButton(c.Key("batch-playlist"), iconPlus, "加入歌单", pal.hover.Over(pal.bg), pal.text)
 			buttons = append(buttons, toList)
 		}
@@ -500,8 +501,12 @@ func (a *app) songsBar(c *ui.Context, tracks []netease.Track, liked bool, foregr
 			buttons = append(buttons, cloudDel)
 		}
 		var removeLocal ui.Element
-		if localList {
-			removeLocal = pillButton(c.Key("batch-local-remove"), iconTrash, "从歌单中移除", pal.hover.Over(pal.bg), dangerColor)
+		if local {
+			label := "从曲库移除"
+			if localList {
+				label = "从歌单中移除"
+			}
+			removeLocal = pillButton(c.Key("batch-local-remove"), iconTrash, label, pal.hover.Over(pal.bg), dangerColor)
 			buttons = append(buttons, removeLocal)
 		}
 		if chosenN == 0 {
@@ -515,11 +520,11 @@ func (a *app) songsBar(c *ui.Context, tracks []netease.Track, liked bool, foregr
 			return chosen
 		}
 		switch {
-		case !qq && !local && download.Clicked():
+		case !qq && !local && !external && download.Clicked():
 			// The choice stays until the dialog says which of the songs
 			// are downloaded already and the listener confirms (#86).
 			a.confirmBatchDownload(a.chosenOf(tracks))
-		case !qq && !local && like.Clicked():
+		case !qq && !local && !external && like.Clicked():
 			if liked {
 				a.unlikeAll(take())
 			} else {
@@ -540,10 +545,12 @@ func (a *app) songsBar(c *ui.Context, tracks []netease.Track, liked bool, foregr
 			} else {
 				a.say("whale-edit", "没有可加入的歌单")
 			}
-		case localList && removeLocal.Clicked() && chosenN > 0:
-			if a.editWhalePlaylistTracks(a.route.text, a.whaleTrackIDs(a.chosenOf(tracks)), false) {
-				a.cancelBatch()
+		case local && removeLocal.Clicked() && chosenN > 0:
+			listID := ""
+			if localList {
+				listID = a.route.text
 			}
+			a.confirmLocalMusicRemoval(a.chosenOf(tracks), listID)
 		case !qq && !local && toList.Clicked():
 			// The choice stays until a playlist is picked: the menu may
 			// be closed without one.

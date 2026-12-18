@@ -57,6 +57,10 @@ const markExplicit = 1 << 20
 func (al *Album) Explicit() bool { return al.Mark&markExplicit != 0 }
 
 type Track struct {
+	Provider       string   `json:"provider,omitempty"`
+	BiliBVID       string   `json:"biliBvid,omitempty"`
+	BiliCID        int64    `json:"biliCid,omitempty"`
+	InlineLyrics   string   `json:"inlineLyrics,omitempty"`
 	QQID           int64    `json:"qqId,omitempty"`
 	QQMID          string   `json:"qqMid,omitempty"`
 	QQAvailability string   `json:"qqAvailability,omitempty"`
@@ -128,6 +132,9 @@ func (t *Track) ArtistNames() string {
 // privilege says, or else as its fee does for anyone, VIP songs (1) and
 // paid albums (4) giving only a preview.
 func (t *Track) Playable() bool {
+	if t.Provider == "bilibili" {
+		return t.BiliBVID != ""
+	}
 	if t.ProgramID > 0 {
 		// An episode's audio has no privilege: whether it streams, as a
 		// paid one bought, is up to its stream.
@@ -146,6 +153,9 @@ func (t *Track) Length() time.Duration { return time.Duration(t.Duration) * time
 
 // URL is the track's page on the NetEase website.
 func (t *Track) URL() string {
+	if t.BiliBVID != "" {
+		return "https://www.bilibili.com/video/" + t.BiliBVID
+	}
 	if t.ProgramID > 0 {
 		return apiBase + "/program?id=" + strconv.FormatInt(t.ProgramID, 10)
 	}
@@ -567,7 +577,8 @@ func (e *StreamError) Unwrap() error { return e.Cause }
 
 // Stream is where a track streams from, and what it is.
 type Stream struct {
-	URL string `json:"-"`
+	URL     string            `json:"-"`
+	Headers map[string]string `json:"-"`
 	// Path is the file the song plays from, a downloaded or the
 	// listener's own, or "" for a stream of NetEase's.
 	Path string `json:"-"`
@@ -881,6 +892,8 @@ func Sized(pic string, n int) string {
 			return qqmusic.Sized(pic, n)
 		case strings.HasPrefix(host, "q1.qlogo.cn/"), strings.HasPrefix(host, "q.qlogo.cn/"),
 			strings.HasPrefix(host, "thirdqq.qlogo.cn/"), strings.HasPrefix(host, "thirdwx.qlogo.cn/"):
+			return pic
+		case strings.Contains(strings.SplitN(host, "/", 2)[0], ".hdslb.com"):
 			return pic
 		}
 	}

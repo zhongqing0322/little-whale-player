@@ -277,12 +277,6 @@ func (a *app) whaleLocalSongActions(track *netease.Track) [][]menuAction {
 	if targets := a.whalePlaylistTargets(ids, nil); len(targets) > 0 {
 		actions = append(actions, menuAction{label: "加入歌单", icon: iconPlus, sub: [][]menuAction{targets}})
 	}
-	if a.route.page == pageWhalePlaylist {
-		listID := a.route.text
-		actions = append(actions, menuAction{label: "从歌单中移除", icon: iconTrash, do: func() {
-			a.editWhalePlaylistTracks(listID, ids, false)
-		}})
-	}
 	return [][]menuAction{actions}
 }
 

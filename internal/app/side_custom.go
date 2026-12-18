@@ -34,6 +34,7 @@ var sideItems = []sideItem{
 	{id: "whale-recent", label: "最近播放", icon: iconHistory},
 	{id: "whale-lists", label: "本地歌单", icon: iconNote, group: true},
 	{id: "whale-stats", label: "统计", icon: iconCharts},
+	{id: "bilibili-folders", label: "B 站 · 收藏夹", icon: iconNote, group: true},
 	{id: "qq-mine", label: "QQ 音乐 · 我的歌单", icon: iconNote, group: true},
 	{id: "qq-saved", label: "QQ 音乐 · 收藏歌单", icon: iconNote, group: true},
 	{id: "home", label: "为你推荐", icon: iconHome},
@@ -99,6 +100,7 @@ func (a *app) sideFold() {
 	a.mineCollapsed, a.savedCollapsed, a.albumsCollapsed = s.sideFolded("mine"), s.sideFolded("saved"), s.sideFolded("albums")
 	a.whaleListsCollapsed = s.sideFolded("whale-lists")
 	a.qqMineCollapsed, a.qqSavedCollapsed = s.sideFolded("qq-mine"), s.sideFolded("qq-saved")
+	a.bili.collapsed = s.sideFolded("bilibili-folders")
 }
 
 // setSideShown shows id in the sidebar, or hides it.
@@ -123,6 +125,8 @@ func (a *app) setSideFolded(id string, folded bool) {
 		s.SideFolded = append(s.SideFolded, id)
 	}
 	switch id {
+	case "bilibili-folders":
+		a.bili.collapsed = folded
 	case "whale-lists":
 		a.whaleListsCollapsed = folded
 	case "qq-mine":
@@ -174,6 +178,8 @@ func (a *app) sideList(c *ui.Context) {
 			search()
 		}
 		switch id {
+		case "bilibili-folders":
+			a.biliSidebar(c.Key(id), it.label)
 		case "home":
 			a.navItem(c, it.icon, it.label, route{page: pageHome})
 		case "fm":
@@ -234,6 +240,9 @@ func (a *app) sideMenu(label string) [][]menuAction {
 		return [][]menuAction{{edit}}
 	}
 	var mine []menuAction
+	if it.id == "bilibili-folders" {
+		mine = append(mine, menuAction{label: "查看全部收藏夹", icon: iconNote, do: func() { a.open(route{page: pageBilibili}) }}, menuAction{label: "刷新收藏夹", icon: iconRefresh, do: func() { a.bili.loaded = false; a.bili.err = ""; a.loadBiliFolders() }})
+	}
 	if !it.fixed {
 		id := it.id
 		mine = append(mine, menuAction{label: "从侧栏隐藏「" + it.label + "」", icon: iconEyeOff, do: func() {

@@ -415,7 +415,13 @@ func (a *app) playlistDetailHeader(c *ui.Context, kind, title, meta, description
 
 func (a *app) trackAvailabilityBadge(c *ui.Context, tr *netease.Track) {
 	label, tip := "", ""
-	if tr.QQID > 0 {
+	if tr.Provider == "bilibili" {
+		if tr.BiliBVID == "" {
+			label, tip = "暂不支持", "此歌曲未提供 B 站音源"
+		} else {
+			label, tip = "B 站", "播放权限由 B 站决定"
+		}
+	} else if tr.QQID > 0 {
 		label = a.qqAvailabilityLabel(tr, c.Now())
 		tip = qqAvailabilityTip(label)
 	} else if !tr.Playable() {

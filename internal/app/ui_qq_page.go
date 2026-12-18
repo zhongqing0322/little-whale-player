@@ -169,10 +169,15 @@ func (a *app) qqSidebarPlaylists(c *ui.Context, title string, lists []qqmusic.Pl
 	}
 	rows.Children(func() {
 		for _, list := range lists {
+			if a.settings.sidebarPlaylistHidden(a.qqSidebarRef(list.ID, list.Name)) {
+				continue
+			}
 			selected := a.route.page == pageQQPlaylist && a.route.id == list.ID && !a.nowPlaying
 			cover := a.whaleCustomCover(fmt.Sprintf("qqmusic:%d", list.ID), qqCover(list))
 			b := a.sidebarPlaylistButton(c.Key(list.ID), list.Name, cover, selected, false)
-			a.contextMenu(b, false, func() [][]menuAction { return a.qqPlaylistMenu(list) }, a.qqPlaylistDetailsHead(list))
+			a.contextMenu(b, false, func() [][]menuAction {
+				return append(a.qqPlaylistMenu(list), []menuAction{a.sidebarPlaylistVisibilityAction(a.qqSidebarRef(list.ID, list.Name))})
+			}, a.qqPlaylistDetailsHead(list))
 			if b.Clicked() {
 				a.openQQPlaylist(list)
 			}

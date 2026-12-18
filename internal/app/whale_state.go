@@ -29,6 +29,7 @@ type whaleState struct {
 	statsDirty                               bool
 	playlistSource, playlistID, playlistName string
 	dataBusy                                 bool
+	removal                                  localMusicRemoval
 	editList                                 bool
 	editID, editName                         string
 	root                                     string // the profile folder: Library and catalog.json

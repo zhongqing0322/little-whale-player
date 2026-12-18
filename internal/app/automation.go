@@ -220,6 +220,7 @@ var automationPages = [...]string{
 	pageSearch: "search", pageFM: "fm", pageArtist: "artist", pageAlbum: "album", pageUser: "user",
 	pagePodcast: "podcast", pagePodcasts: "podcasts", pageDownloads: "downloads", pageRecent: "recent",
 	pageCloud: "cloud", pageStyle: "style", pageLocal: "local", pageWeek: "week", pageHistoryDaily: "history_daily",
+	pageBilibili: "bilibili", pageBiliFolder: "bilibili_folder",
 }
 
 // automate answers a request of the MCP server. It runs off the main
@@ -467,7 +468,7 @@ func automationRoute(page string, id int64, query string) (route, error) {
 		}
 		r := route{page: pageKind(i)}
 		switch r.page {
-		case pagePlaylist, pageAlbum, pageArtist, pageUser, pagePodcast:
+		case pagePlaylist, pageAlbum, pageArtist, pageUser, pagePodcast, pageBiliFolder:
 			if id <= 0 {
 				return route{}, errors.New("this page requires a positive ID")
 			}
@@ -477,6 +478,13 @@ func automationRoute(page string, id int64, query string) (route, error) {
 				return route{}, errors.New("search requires a query up to 512 UTF-8 bytes")
 			}
 			r.query = query
+		case pageBilibili:
+			query = strings.TrimSpace(query)
+			if len(query) > 512 {
+				return route{}, errors.New("search query exceeds 512 UTF-8 bytes")
+			}
+			r.query = query
+			r.kind = netease.SearchSongs
 		}
 		return r, nil
 	}

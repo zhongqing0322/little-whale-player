@@ -2,14 +2,15 @@
   "name": "小鲸鱼播放器",
   "identifier": "local.deepseek.whale.native212",
   "slug": "whale-native",
-  "version": "2.0.15",
+  "version": "3.0.0",
   "out": "build",
+  "resources": ["LICENSE", "THIRD_PARTY_NOTICES-lilt.md", "internal/qqmusic/qrc_des.LICENSE"],
   "fileAssociations": [
     { "ext": ["mp3"], "name": "MP3 音频", "mimeType": "audio/mpeg", "role": "Viewer" },
     { "ext": ["flac"], "name": "FLAC 音频", "mimeType": "audio/flac", "role": "Viewer" }
   ],
   "linux": {
-    "comment": "小鲸鱼播放器：本地、网易云与 QQ 音乐的原生客户端",
+    "comment": "小鲸鱼播放器：本地、网易云、QQ 音乐与 B 站的原生客户端",
     "categories": [
       "AudioVideo",
       "Audio",

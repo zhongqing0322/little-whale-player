@@ -51,6 +51,10 @@ func (a *app) search(q string) {
 		a.openQQSearchKind(q, kind)
 		return
 	}
+	if a.searched.page == pageBilibili {
+		a.openBiliSearch(q)
+		return
+	}
 	a.searchFor(route{page: pageSearch, query: q, kind: kind})
 }
 
@@ -193,9 +197,13 @@ func (a *app) searchHeader(c *ui.Context, d *searchData) {
 
 func (a *app) searchControls(c *ui.Context, r route, loaded, songs bool, total int) {
 	qq := r.page == pageQQ
+	bili := r.page == pageBilibili
 	kinds := searchKinds
 	if qq {
 		kinds = kinds[:4]
+	}
+	if bili {
+		kinds = kinds[:1]
 	}
 	at, sub := 0, "搜索"
 	for i, k := range kinds {
@@ -213,8 +221,13 @@ func (a *app) searchControls(c *ui.Context, r route, loaded, songs bool, total i
 		if qq {
 			source = 1
 		}
-		if a.segmentedNamed(c.Key("search-source"), "音乐来源", &source, "网易云音乐", "QQ 音乐") {
-			if source == 1 {
+		if bili {
+			source = 2
+		}
+		if a.segmentedNamed(c.Key("search-source"), "音乐来源", &source, "网易云音乐", "QQ 音乐", "B 站") {
+			if source == 2 {
+				a.openBiliSearch(r.query)
+			} else if source == 1 {
 				a.openQQSearchKind(r.query, r.kind)
 			} else {
 				a.searchFor(route{page: pageSearch, query: r.query, kind: qqSearchKind(r.kind)})

@@ -63,6 +63,11 @@ func (a *app) sampleWhaleListening() {
 		return
 	}
 	source, id := whale.SourceNetease, "netease:"+strconv.FormatInt(t.ID, 10)
+	if t.Provider == "bilibili" {
+		source, id = whale.SourceBilibili, t.BiliBVID+":"+strconv.FormatInt(t.BiliCID, 10)
+	} else if t.Provider == "bilibili" {
+		source, id = whale.SourceBilibili, t.BiliBVID+":"+strconv.FormatInt(t.BiliCID, 10)
+	}
 	if t.QQID != 0 {
 		source, id = whale.SourceQQ, "qqmusic:"+strconv.FormatInt(t.QQID, 10)
 	}
@@ -186,6 +191,8 @@ func (a *app) setWhaleQueueSource() {
 	w := &a.wh
 	w.playlistSource, w.playlistID, w.playlistName = "", "", ""
 	switch a.route.page {
+	case pageBiliFolder:
+		w.playlistSource, w.playlistID, w.playlistName = whale.SourceBilibili, strconv.FormatInt(a.route.id, 10), a.bili.openName
 	case pageWhalePlaylist:
 		if w.lib != nil {
 			if list, ok := w.lib.Playlist(a.route.text); ok {

@@ -24,6 +24,11 @@ func TestJumpToTailEndsWithoutHead(t *testing.T) {
 	headBlocked := make(chan struct{})
 	defer close(headBlocked)
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Referer") != "https://www.bilibili.com/" || r.Header.Get("User-Agent") != "test-media-client" {
+			t.Error("media headers lost on initial or range request")
+			w.WriteHeader(http.StatusForbidden)
+			return
+		}
 		if rng := r.Header.Get("Range"); rng != "" {
 			s, _, _ := strings.Cut(strings.TrimPrefix(rng, "bytes="), "-")
 			from, _ := strconv.Atoi(s)
@@ -46,7 +51,7 @@ func TestJumpToTailEndsWithoutHead(t *testing.T) {
 	}))
 	defer srv.Close()
 	c := NewCache(t.TempDir(), 1<<30)
-	dl := c.download(14, &netease.Stream{URL: srv.URL, Size: int64(len(body)), Level: "exhigh", Type: "mp3"})
+	dl := c.download(14, &netease.Stream{URL: srv.URL, Size: int64(len(body)), Level: "exhigh", Type: "mp3", Headers: map[string]string{"Referer": "https://www.bilibili.com/", "User-Agent": "test-media-client"}})
 	defer dl.Close()
 	if !dl.waitAt(0, 4096) {
 		t.Fatal("head brought nothing in")

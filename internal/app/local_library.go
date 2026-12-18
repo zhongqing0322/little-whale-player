@@ -75,6 +75,8 @@ func (a *app) loadLibrary(scan bool) {
 
 // setLibrary shows items, sorted as the downloads are: newest first.
 func (a *app) setLibrary(items []download.Item) {
+	// Removed files stay on disk, including when a watched folder is rescanned.
+	items = slices.DeleteFunc(slices.Clone(items), func(it download.Item) bool { return a.localMusicPathRemoved(it.Path) })
 	sortDownloads(items)
 	a.applyOwnCovers(items)
 	a.lib.items = items
@@ -114,7 +116,7 @@ func (a *app) scanLibraryLater() {
 			a.lib.err = "有文件夹无法读取：" + err.Error()
 		}
 		a.setLibrary(items)
-		a.libraryStore().Save(items)
+		a.libraryStore().Save(a.lib.items)
 		a.redraw()
 	}
 	a.lib.scanning = gen

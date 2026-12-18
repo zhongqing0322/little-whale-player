@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -54,12 +55,14 @@ type Playlist struct {
 
 // Catalog is catalog.json: what the listener liked, played and made.
 type Catalog struct {
-	Favorites     []string          `json:"favorites"`
-	Recent        []Recent          `json:"recent"`
-	Playlists     []Playlist        `json:"playlists"`
-	Covers        map[string]string `json:"covers"` // "local:<id>" to a data: URL
-	ModuleOrder   []string          `json:"moduleOrder"`
-	PlaylistOrder []string          `json:"playlistOrder"`
+	Favorites         []string          `json:"favorites"`
+	Recent            []Recent          `json:"recent"`
+	Playlists         []Playlist        `json:"playlists"`
+	Covers            map[string]string `json:"covers"` // "local:<id>" to a data: URL
+	ModuleOrder       []string          `json:"moduleOrder"`
+	PlaylistOrder     []string          `json:"playlistOrder"`
+	RemovedTrackIDs   []string          `json:"removedTrackIds,omitempty"`
+	RemovedLocalPaths []string          `json:"removedLocalPaths,omitempty"`
 }
 
 // Library is a whole profile, read.
@@ -88,12 +91,13 @@ func Load(dir string) (*Library, error) {
 		}
 	}
 	lib := &Library{Root: base, ByID: map[string]Song{}}
+	lib.Catalog = readCatalog(filepath.Join(base, "catalog.json"))
 	entries, err := os.ReadDir(filepath.Join(base, "Library"))
 	if err != nil && !os.IsNotExist(err) {
 		return nil, fmt.Errorf("曲库目录无法读取：%w", err)
 	}
 	for _, entry := range entries {
-		if !entry.IsDir() || !isUUID(entry.Name()) {
+		if !entry.IsDir() || !isUUID(entry.Name()) || slices.Contains(lib.Catalog.RemovedTrackIDs, entry.Name()) {
 			continue
 		}
 		song, err := readSong(base, entry.Name())
@@ -105,7 +109,6 @@ func Load(dir string) (*Library, error) {
 		lib.ByID[song.ID] = song
 	}
 	sort.SliceStable(lib.Songs, func(i, j int) bool { return lib.Songs[i].Created < lib.Songs[j].Created })
-	lib.Catalog = readCatalog(filepath.Join(base, "catalog.json"))
 	return lib, nil
 }
 
@@ -174,10 +177,12 @@ func readCatalog(path string) Catalog {
 		return out
 	}
 	var value struct {
-		Favorites     []string `json:"favorites"`
-		Recent        []Recent `json:"recent"`
-		Playlists     []Playlist
-		Personalization struct {
+		Favorites         []string `json:"favorites"`
+		Recent            []Recent `json:"recent"`
+		Playlists         []Playlist
+		RemovedTrackIDs   []string `json:"removedTrackIds"`
+		RemovedLocalPaths []string `json:"removedLocalPaths"`
+		Personalization   struct {
 			Covers        map[string]string `json:"covers"`
 			ModuleOrder   []string          `json:"moduleOrder"`
 			PlaylistOrder []string          `json:"playlistOrder"`
@@ -189,6 +194,8 @@ func readCatalog(path string) Catalog {
 	out.Favorites = value.Favorites
 	out.Recent = value.Recent
 	out.Playlists = value.Playlists
+	out.RemovedTrackIDs = value.RemovedTrackIDs
+	out.RemovedLocalPaths = value.RemovedLocalPaths
 	out.Covers = value.Personalization.Covers
 	out.ModuleOrder = value.Personalization.ModuleOrder
 	out.PlaylistOrder = value.Personalization.PlaylistOrder

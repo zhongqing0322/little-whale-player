@@ -677,11 +677,15 @@ func (a *app) settingsHomePage(k *settingsKit) {
 			}
 		})
 	})
-	k.group("网易云歌单", func() {
+	k.group("歌单与收藏夹", func() {
+		a.sidebarPlaylistManagement(k)
+		if !k.probe && !k.searching && (!a.sidebarLists.open || a.sidebarLists.provider != 1) {
+			return
+		}
 		k.row("列出全部网易云歌单", "关闭时网易云的每组歌单默认只显示前 8 个", func() {
 			k.toggle("sidebar-all", "侧边栏列出全部网易云歌单", &s.SidebarAll, false, func() { a.mineSidebar.expanded = nil })
 		})
-		k.row("自建歌单按最近播放排序", "仅调整网易云自建歌单；「我喜欢的音乐」固定在最前，开启后暂停手动拖动调整顺序", func() {
+		k.row("网易云自建歌单按最近播放排序", "仅调整网易云自建歌单；「我喜欢的音乐」固定在最前，开启后暂停手动拖动调整顺序", func() {
 			k.toggle("sidebar-recent", "网易云自建歌单按最近播放排序", &s.SidebarRecent, false, nil)
 		})
 	})

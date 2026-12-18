@@ -176,8 +176,8 @@ func TestSidebarPlaylistCollapse(t *testing.T) {
 		name, header, row, other string
 		playlist                 int64
 	}{
-		{"mine", "我的歌单", "睡前", "飙升榜", 11},
-		{"saved", "收藏的歌单", "飙升榜", "睡前", 20},
+		{"mine", "网易云 · 我的歌单", "睡前", "飙升榜", 11},
+		{"saved", "网易云 · 收藏歌单", "飙升榜", "睡前", 20},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			a := editTestApp()
@@ -219,7 +219,7 @@ func TestNewPlaylistInCollapsedSidebar(t *testing.T) {
 	a := editTestApp()
 	tt := ui.NewTester(a.view, 1200, 800)
 	tt.Frame()
-	for _, header := range []string{"我的歌单", "收藏的歌单"} {
+	for _, header := range []string{"网易云 · 我的歌单", "网易云 · 收藏歌单"} {
 		if err := tt.Click(header); err != nil {
 			t.Fatal(err)
 		}
