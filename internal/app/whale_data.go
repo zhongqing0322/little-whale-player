@@ -72,7 +72,7 @@ func whaleSourceLicense() (string, bool) {
 
 func (a *app) whaleDataSettings(k *settingsKit) {
 	k.group("资料", func() {
-		dataSettingsRow(k, "备份当前资料", "复制当前歌曲、歌单、统计和设置；不会切换资料或修改当前数据。", func() {
+		dataSettingsRow(k, "备份当前资料", "复制直接导入的歌曲、歌单、统计和设置，不改变当前资料。关联文件夹只保留路径和索引，不复制其中的原音乐文件。", func() {
 			if k.button("data-backup", "保存备份…", nil, a.wh.dataBusy, false).Clicked() {
 				a.whaleDataJob("backup")
 			}
@@ -122,9 +122,8 @@ func (a *app) whaleDataJob(operation string) {
 		if err == nil && len(dirs) > 0 {
 			stamp := time.Now().Format("20060102-150405.000000")
 			if operation == "backup" {
-				var report whale.Snapshot
-				report, err = whale.CreateSnapshot(profile, filepath.Join(dirs[0], "小鲸鱼备份-"+stamp))
-				message = fmt.Sprintf("备份完成 · %d 首歌曲", report.Songs)
+				_, err = whale.CreateSnapshot(profile, filepath.Join(dirs[0], "小鲸鱼备份-"+stamp))
+				message = "备份完成，已保存导入歌曲、歌单、统计、设置和关联文件夹索引；关联文件夹内的原音乐文件仍在原位置"
 			} else {
 				name := "恢复-" + stamp
 				destination := filepath.Join(root, "曲库", name)

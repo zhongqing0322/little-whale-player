@@ -146,7 +146,7 @@ func CreateSnapshot(sourceRoot, destination string) (Snapshot, error) {
 	if err := os.MkdirAll(filepath.Join(stage, "Profile", "Library"), 0700); err != nil {
 		return report, err
 	}
-	paths := []string{"Profile/catalog.json", "Profile/app-settings.json", "Profile/global-hotkeys.v1.json", "Profile/window-state.v1.json", "Native/settings.json", "Native/session.json", "Native/history.json", "Native/own-covers.json", "Native/own-covers", "Native/own-lyrics", "Profile/Backgrounds"}
+	paths := []string{"Profile/catalog.json", "Profile/app-settings.json", "Profile/global-hotkeys.v1.json", "Profile/window-state.v1.json", "Native/settings.json", "Native/local-music.json", "Native/session.json", "Native/history.json", "Native/own-covers.json", "Native/own-covers", "Native/own-lyrics", "Profile/Backgrounds"}
 	backgrounds, err := filepath.Glob(filepath.Join(source, "Native", "page-background-*"))
 	if err != nil {
 		return report, err

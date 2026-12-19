@@ -53,7 +53,7 @@ func whaleDataSummary(profile string) (string, error) {
 	}
 	sum := stats.Summary(whale.Range{Source: "all"}, time.Now())
 	minutes := int(sum.TotalMS / 60000)
-	return fmt.Sprintf("本地歌曲 %d 首（导入 %d 首、关联文件夹 %d 首）\n本地歌单 %d 个 · 累计听歌 %d 小时 %d 分钟 · 最近 %d 天有记录", len(lib.Songs)+watched, len(lib.Songs), watched, len(lib.Catalog.Playlists), minutes/60, minutes%60, sum.ListenedDays), nil
+	return fmt.Sprintf("本地歌曲 %d 首（导入 %d 首、关联文件夹 %d 首）\n本地歌单 %d 个 · 累计听歌 %d 小时 %d 分钟 · 听歌记录 %d 天", len(lib.Songs)+watched, len(lib.Songs), watched, len(lib.Catalog.Playlists), minutes/60, minutes%60, sum.ListenedDays), nil
 }
 
 func (a *app) prepareWhaleDataSwitch(name string) {
@@ -141,7 +141,7 @@ func (a *app) confirmWhaleDataSwitch() {
 				return
 			}
 			d.open = false
-			a.say("whale-data", "当前资料已备份；完全退出 Whale 再打开后，将使用刚确认的目标资料")
+			a.say("whale-data", "当前资料已保存到资料目录的“切换前备份”；完全退出 Whale 再打开后，将使用目标资料")
 		})
 	}()
 }
