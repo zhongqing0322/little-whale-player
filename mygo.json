@@ -10,7 +10,7 @@
     { "ext": ["flac"], "name": "FLAC 音频", "mimeType": "audio/flac", "role": "Viewer" }
   ],
   "linux": {
-    "comment": "Whale：本地、网易云、QQ 音乐与 B 站的原生客户端",
+    "comment": "Whale：本地、网易云、QQ 音乐与 bilibili的原生客户端",
     "categories": [
       "AudioVideo",
       "Audio",

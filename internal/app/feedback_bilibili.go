@@ -40,7 +40,7 @@ func (a *app) feedbackToBilibili() {
 		f.note, f.failed = "已复制，但无法打开浏览器："+feedbackPage(), true
 		return
 	}
-	f.note, f.failed = "已复制反馈内容，在打开的 B 站私信里粘贴发送即可；图片请在私信里添加", false
+	f.note, f.failed = "已复制反馈内容，在打开的 bilibili 私信里粘贴发送即可；图片请在私信里添加", false
 	a.toast = "反馈内容已复制"
 }
 
@@ -53,7 +53,7 @@ func feedbackIntro() string {
 	if feedbackBilibiliUID == 0 {
 		return "问题、想法或建议都可以写在这里，会连同图片和软件版本一起发给nya"
 	}
-	return "问题、想法或建议都可以写在这里。「去 Issue 反馈」会把内容和软件、系统版本填进 GitHub 的新 issue，登录 GitHub 后提交即可；没有 GitHub 账号，可以「发到 B 站私信」，会复制内容并打开 nya 的私信页面，粘贴发送"
+	return "问题、想法或建议都可以写在这里。「去 Issue 反馈」会把内容和软件、系统版本填进 GitHub 的新 issue，登录 GitHub 后提交即可；没有 GitHub 账号，可以「发到 bilibili 私信」，会复制内容并打开 nya 的私信页面，粘贴发送"
 }
 
 // feedbackIssues is where issues are written.

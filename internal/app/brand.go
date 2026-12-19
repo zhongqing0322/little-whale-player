@@ -46,10 +46,7 @@ func (a *app) sidebarBrand(c *ui.Context) {
 	}
 	ui.Row(c).Height(36).Margin(0, 0, 12, 0).Padding(0, 0, 0, 8).Gap(10).AlignItems(ui.Center).Children(func() {
 		ui.Image(c, icon()).Size(32, 32).Fit(ui.Contain).Shrink(0)
-		ui.Column(c).Gap(1).Children(func() {
-			ui.Text(c, "Whale").FontSize(16).FontWeight(800).LineHeight(1.15)
-			ui.Text(c, "播放器").FontSize(11).TextColor(a.pal.muted)
-		})
+		ui.Text(c, "Whale").FontSize(16).FontWeight(800).LineHeight(1.15)
 	})
 }
 
@@ -75,7 +72,7 @@ func (a *app) aboutCard(k *settingsKit) {
 		ui.Column(c).Grow(1).MinWidth(0).Gap(4).Children(func() {
 			ui.Text(c, "Whale").FontSize(16).FontWeight(700)
 			ui.Text(c, "版本 "+mygo.App.Version()).FontSize(13).TextColor(ink.muted)
-			ui.Text(c, "本地、网易云音乐、QQ 音乐与 B 站，统一播放与收藏。").FontSize(12).TextColor(ink.muted).LineHeight(1.4)
+			ui.Text(c, "本地、网易云音乐、QQ 音乐与 bilibili，统一播放与收藏。").FontSize(12).TextColor(ink.muted).LineHeight(1.4)
 		})
 	})
 }

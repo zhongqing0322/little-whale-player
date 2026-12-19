@@ -35,13 +35,13 @@ func (a *app) songActionsNext(tr *netease.Track, pid int64, withNext bool) [][]m
 			{label: "复制歌名和歌手", icon: iconCopy, do: func() { copyText(song.Name + " - " + song.ArtistNames()) }},
 		}}
 		if song.BiliBVID != "" {
-			groups[0] = append(groups[0], menuAction{label: "复制 B 站链接", icon: iconLink, do: func() { copyText(song.URL()) }})
+			groups[0] = append(groups[0], menuAction{label: "复制 bilibili 链接", icon: iconLink, do: func() { copyText(song.URL()) }})
 		}
 		if withNext {
 			groups = append([][]menuAction{a.nextActions(song)}, groups...)
 		}
 		if song.BiliBVID != "" {
-			groups = append(groups, []menuAction{{label: "添加到 B 站收藏夹…", icon: iconListPlus, do: func() { a.openBiliFavorites([]netease.Track{song}) }}})
+			groups = append(groups, []menuAction{{label: "添加到 bilibili 收藏夹…", icon: iconListPlus, do: func() { a.openBiliFavorites([]netease.Track{song}) }}})
 		}
 		return a.withCoverAction(groups, tr)
 	}
@@ -292,7 +292,7 @@ func (a *app) songContext(el ui.Element, tr *netease.Track, pid int64) {
 // locked or tagged (#253).
 func (a *app) qualityAction(tr *netease.Track) menuAction {
 	if tr != nil && (tr.Provider == "bilibili") {
-		return menuAction{label: "音质", icon: iconHeadset, note: "B 站可用音频", locked: "由 B 站提供当前账号可播放的音频"}
+		return menuAction{label: "音质", icon: iconHeadset, note: "bilibili 可用音频", locked: "由 bilibili 提供当前账号可播放的音频"}
 	}
 	cloud := tr != nil && tr.Privilege != nil && tr.Privilege.Cs
 	qq := tr != nil && tr.QQID > 0

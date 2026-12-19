@@ -224,7 +224,7 @@ func (a *app) searchControls(c *ui.Context, r route, loaded, songs bool, total i
 		if bili {
 			source = 2
 		}
-		if a.segmentedNamed(c.Key("search-source"), "音乐来源", &source, "网易云音乐", "QQ 音乐", "B 站") {
+		if a.segmentedNamed(c.Key("search-source"), "音乐来源", &source, "网易云音乐", "QQ 音乐", "bilibili") {
 			if source == 2 {
 				a.openBiliSearch(r.query)
 			} else if source == 1 {

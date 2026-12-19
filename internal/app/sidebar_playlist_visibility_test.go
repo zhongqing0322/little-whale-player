@@ -26,14 +26,14 @@ func sidebarManagerApp(t *testing.T) *app {
 	a.qql.made = []qqmusic.Playlist{{ID: 1, Name: "QQ测试歌单"}}
 	a.bili.profile = bilibili.Profile{UID: 33, LoggedIn: true, Name: "测试账号"}
 	a.bili.loaded = true
-	a.bili.folders = []bilibili.Folder{{ID: 1, Name: "B站测试收藏夹"}}
+	a.bili.folders = []bilibili.Folder{{ID: 1, Name: "bilibili 测试收藏夹"}}
 	a.wh.lib = &whale.Library{Catalog: whale.Catalog{Playlists: []whale.Playlist{{ID: "1", Name: "本地测试歌单"}}}}
 	return a
 }
 func TestSidebarPlaylistHiddenPersistsAndIsAccountScoped(t *testing.T) {
 	a := sidebarManagerApp(t)
 	before, _ := json.Marshal(a.bili.folders)
-	r := a.biliSidebarRef(1, "B站测试收藏夹")
+	r := a.biliSidebarRef(1, "bilibili 测试收藏夹")
 	route := route{page: pageBiliFolder, id: 1}
 	a.route = route
 	if err := a.setSidebarPlaylistVisible(r, false); err != nil {
@@ -89,23 +89,23 @@ func TestSidebarPlaylistManagerListsAllPlatformsAndRestores(t *testing.T) {
 		})
 	}, 680, 700)
 	screen.Frame()
-	for _, name := range []string{"网易测试歌单", "QQ测试歌单", "B站测试收藏夹", "本地测试歌单"} {
+	for _, name := range []string{"网易测试歌单", "QQ测试歌单", "bilibili 测试收藏夹", "本地测试歌单"} {
 		if !screen.HasText(name) {
 			t.Fatalf("manager missing %s", name)
 		}
 	}
-	if err := screen.Click("隐藏：B站测试收藏夹"); err != nil {
+	if err := screen.Click("隐藏：bilibili 测试收藏夹"); err != nil {
 		t.Fatal(err)
 	}
 	screen.Frame()
-	if !a.settings.sidebarPlaylistHidden(a.biliSidebarRef(1, "B站测试收藏夹")) {
+	if !a.settings.sidebarPlaylistHidden(a.biliSidebarRef(1, "bilibili 测试收藏夹")) {
 		t.Fatal("manager hide failed")
 	}
-	if err := screen.Click("恢复显示：B站测试收藏夹"); err != nil {
+	if err := screen.Click("恢复显示：bilibili 测试收藏夹"); err != nil {
 		t.Fatal(err)
 	}
 	screen.Frame()
-	if a.settings.sidebarPlaylistHidden(a.biliSidebarRef(1, "B站测试收藏夹")) {
+	if a.settings.sidebarPlaylistHidden(a.biliSidebarRef(1, "bilibili 测试收藏夹")) {
 		t.Fatal("manager restore failed")
 	}
 	if len(a.bili.folders) != 1 || len(a.qql.made) != 1 || len(a.mine) != 1 || len(a.wh.lib.Catalog.Playlists) != 1 {
@@ -114,7 +114,7 @@ func TestSidebarPlaylistManagerListsAllPlatformsAndRestores(t *testing.T) {
 }
 func TestSidebarHiddenRemainsRecoverableAfterLogout(t *testing.T) {
 	a := sidebarManagerApp(t)
-	r := a.biliSidebarRef(1, "B站测试收藏夹")
+	r := a.biliSidebarRef(1, "bilibili 测试收藏夹")
 	a.setSidebarPlaylistVisible(r, false)
 	a.bili.folders = nil
 	a.bili.profile = bilibili.Profile{}
@@ -185,11 +185,11 @@ func TestHideAllKeepsCreateButtonsAndOnlyFiltersSidebar(t *testing.T) {
 		})
 	}
 	a := sidebarManagerApp(t)
-	a.setSidebarPlaylistVisible(a.biliSidebarRef(1, "B站测试收藏夹"), false)
+	a.setSidebarPlaylistVisible(a.biliSidebarRef(1, "bilibili 测试收藏夹"), false)
 	a.route = route{page: pageBilibili}
 	screen := ui.NewTester(a.view, 1180, 780)
 	screen.Frame()
-	if !screen.HasText("B站测试收藏夹") {
+	if !screen.HasText("bilibili 测试收藏夹") {
 		t.Fatal("sidebar setting hid the overview too")
 	}
 }

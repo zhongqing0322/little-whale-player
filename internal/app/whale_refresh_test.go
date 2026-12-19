@@ -111,7 +111,7 @@ func TestWhaleBiliAddEntryDoesNotOfferDeletion(t *testing.T) {
 			if strings.Contains(action.label, "删除") || strings.Contains(action.label, "移出") || strings.Contains(action.label, "取消收藏") {
 				t.Fatalf("destructive Bilibili action: %s", action.label)
 			}
-			if action.label == "添加到 B 站收藏夹…" {
+			if action.label == "添加到 bilibili 收藏夹…" {
 				add = true
 			}
 		}
@@ -133,7 +133,7 @@ func TestWhaleBiliDialogsAndPreviewFrames(t *testing.T) {
 		a.bili.tracksLoaded = true
 		a.bili.favorite = biliFavoriteState{open: true, create: true, private: true, name: "新的收藏夹"}
 		screen := playerBarTester(a, width)
-		for _, label := range []string{"新建 B 站收藏夹", "私密收藏夹", "创建并同步"} {
+		for _, label := range []string{"新建 bilibili 收藏夹", "私密收藏夹", "创建并同步"} {
 			if !screen.HasText(label) {
 				t.Fatalf("%d missing %s", width, label)
 			}
@@ -143,7 +143,7 @@ func TestWhaleBiliDialogsAndPreviewFrames(t *testing.T) {
 		}
 		a.bili.favorite = biliFavoriteState{open: true, tracks: []netease.Track{{Provider: "bilibili", BiliBVID: "BV1GJ411x7h7"}}}
 		screen.Frame()
-		if !screen.HasText("添加到 B 站收藏夹") || !screen.HasText("海边音乐会") {
+		if !screen.HasText("添加到 bilibili 收藏夹") || !screen.HasText("海边音乐会") {
 			t.Fatal("favorite picker missing existing folders")
 		}
 		if width == 1180 {

@@ -417,9 +417,9 @@ func (a *app) trackAvailabilityBadge(c *ui.Context, tr *netease.Track) {
 	label, tip := "", ""
 	if tr.Provider == "bilibili" {
 		if tr.BiliBVID == "" {
-			label, tip = "暂不支持", "此歌曲未提供 B 站音源"
+			label, tip = "暂不支持", "此歌曲未提供 bilibili 音源"
 		} else {
-			label, tip = "B 站", "播放权限由 B 站决定"
+			label, tip = "bilibili", "播放权限由 bilibili 决定"
 		}
 	} else if tr.QQID > 0 {
 		label = a.qqAvailabilityLabel(tr, c.Now())

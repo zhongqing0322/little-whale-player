@@ -110,7 +110,7 @@ func sidebarProviderName(provider string) string {
 	case "qqmusic":
 		return "QQ 音乐"
 	case "bilibili":
-		return "B 站"
+		return "bilibili"
 	default:
 		return "本地歌单"
 	}
@@ -162,7 +162,7 @@ func (a *app) openSidebarPlaylistManager() {
 }
 func (a *app) sidebarPlaylistManagement(k *settingsKit) {
 	m := &a.sidebarLists
-	k.opens("sidebar-playlist-manage", "歌单与收藏夹管理", "歌单与收藏夹管理", "网易云、QQ 音乐、B 站和本地歌单；只影响左侧显示，隐藏后可随时恢复", m.open, func() { m.open = !m.open })
+	k.opens("sidebar-playlist-manage", "歌单与收藏夹管理", "歌单与收藏夹管理", "网易云、QQ 音乐、bilibili 和本地歌单；只影响左侧显示，隐藏后可随时恢复", m.open, func() { m.open = !m.open })
 	if k.probe {
 		return
 	}
@@ -185,7 +185,7 @@ func (a *app) sidebarPlaylistManagement(k *settingsKit) {
 					m.scroll.Y = 0
 				}
 			})
-			if a.segmentedNamed(c.Key("list-manager-provider"), "平台筛选", &m.provider, "全部平台", "网易云", "QQ 音乐", "B 站", "本地") {
+			if a.segmentedNamed(c.Key("list-manager-provider"), "平台筛选", &m.provider, "全部平台", "网易云", "QQ 音乐", "bilibili", "本地") {
 				m.scroll.Y = 0
 			}
 			providers := []string{"", "netease", "qqmusic", "bilibili", "local"}

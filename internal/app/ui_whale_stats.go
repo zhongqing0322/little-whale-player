@@ -58,7 +58,7 @@ func (a *app) whaleStatsPage(c *ui.Context) {
 				}
 			}
 			a.segmentedControl(c.Key("range"), &picked, ranges, true, func(i int) { w.statsRange = days[i]; w.statsCache = nil })
-			sources := []string{"全部来源", "本地", "网易云", "QQ 音乐", "B 站"}
+			sources := []string{"全部来源", "本地", "网易云", "QQ 音乐", "bilibili"}
 			values := []string{"all", whale.SourceLocal, whale.SourceNetease, whale.SourceQQ, whale.SourceBilibili}
 			at := 0
 			for i, v := range values {
@@ -157,14 +157,14 @@ func (a *app) listeningSources(s whale.Summary) [4]listeningSource {
 			{whale.SourceLocal, "本地", s.LocalMS, ui.Hex("#47D4B3")},
 			{whale.SourceNetease, "网易云", s.NetMS, ui.Hex("#FF8A91")},
 			{whale.SourceQQ, "QQ 音乐", s.QQMS, ui.Hex("#8DB4FF")},
-			{whale.SourceBilibili, "B 站", s.BilibiliMS, ui.Hex("#FF9BC3")},
+			{whale.SourceBilibili, "bilibili", s.BilibiliMS, ui.Hex("#FF9BC3")},
 		}
 	}
 	return [4]listeningSource{
 		{whale.SourceLocal, "本地", s.LocalMS, ui.Hex("#16876E")},
 		{whale.SourceNetease, "网易云", s.NetMS, ui.Hex("#D65266")},
 		{whale.SourceQQ, "QQ 音乐", s.QQMS, ui.Hex("#4D73CE")},
-		{whale.SourceBilibili, "B 站", s.BilibiliMS, ui.Hex("#D75B94")},
+		{whale.SourceBilibili, "bilibili", s.BilibiliMS, ui.Hex("#D75B94")},
 	}
 }
 
@@ -281,7 +281,7 @@ func (a *app) whaleTrend(c *ui.Context, s whale.Summary) {
 				ui.Row(c).Height(listeningPlotHeight).Children(func() {
 					for _, point := range s.Trend {
 						ui.Box(c.Key(point.Date)).Grow(1).MinWidth(0).Height(listeningPlotHeight).
-							Tooltip(fmt.Sprintf("%s · %s\n本地 %s\n网易云 %s\nQQ 音乐 %s\nB 站 %s", point.Date,
+							Tooltip(fmt.Sprintf("%s · %s\n本地 %s\n网易云 %s\nQQ 音乐 %s\nbilibili %s", point.Date,
 								whaleDuration(point.LocalMS+point.NetMS+point.QQMS+point.BilibiliMS), whaleDuration(point.LocalMS),
 								whaleDuration(point.NetMS), whaleDuration(point.QQMS), whaleDuration(point.BilibiliMS)))
 					}

@@ -88,7 +88,7 @@ func (a *app) supportPage(k *settingsKit) {
 	supportSection(c, ink, "不付钱也能帮忙", "")
 	ui.Grid(c).Columns(3).GapX(10).Children(func() {
 		a.supportTile(c, ink, "support-star", "给仓库点个 Star", supportIconStar, ui.Hex("#e3a53a"), func() { openLink(appSource) })
-		a.supportTile(c, ink, "support-bilibili", "在 B 站一键三连", supportIconTV, ui.Hex("#f0679a"), func() { openLink(supportBilibili()) })
+		a.supportTile(c, ink, "support-bilibili", "在 bilibili 一键三连", supportIconTV, ui.Hex("#f0679a"), func() { openLink(supportBilibili()) })
 		a.supportTile(c, ink, "support-feedback", "告诉我哪里不好用", iconComment, a.pal.accent, func() {
 			st.page = false
 			a.settingsView.scroll[settingsAbout].Y = math.MaxFloat32
@@ -270,7 +270,7 @@ func (a *app) supportPay(k *settingsKit, ink paneInk) {
 				for i, phrases := range [][]string{
 					{"打开" + m.app + "，扫左边的码"},
 					{"金额随意，一块钱也是心意"},
-					{"想上感谢墙？", "备注你的名字与网易云 UID，", "或者在 B 站私信 nya"},
+					{"想上感谢墙？", "备注你的名字与网易云 UID，", "或者在 bilibili 私信 nya"},
 				} {
 					ui.Row(c).Gap(12).AlignItems(ui.Baseline).Children(func() {
 						supportNum(c, fmt.Sprintf("%02d", i+1), 16).TextColor(accent).Width(20).Shrink(0)

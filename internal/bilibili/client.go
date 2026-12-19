@@ -29,16 +29,25 @@ const Referer = "https://www.bilibili.com/"
 var Default = New()
 
 type Client struct {
-	HTTP          *http.Client
-	API, Passport string
-	mu            sync.Mutex
-	wbi           string
-	wbiAt         time.Time
+	HTTP            *http.Client
+	API, Passport   string
+	mu              sync.Mutex
+	wbiMu           sync.Mutex
+	wbi             string
+	wbiAt           time.Time
+	requestOnce     sync.Once
+	requestGate     chan struct{}
+	pageGate        chan struct{}
+	requestInterval time.Duration
+	nextRequest     time.Time
+	blockedUntil    time.Time
+	pageCache       map[string]cachedFolderPage
+	cacheGeneration uint64
 }
 
 func New() *Client {
 	jar, _ := cookiejar.New(&cookiejar.Options{PublicSuffixList: publicsuffix.List})
-	return &Client{HTTP: &http.Client{Timeout: 20 * time.Second, Jar: jar}, API: "https://api.bilibili.com", Passport: "https://passport.bilibili.com"}
+	return &Client{HTTP: &http.Client{Timeout: 20 * time.Second, Jar: jar}, API: "https://api.bilibili.com", Passport: "https://passport.bilibili.com", requestInterval: 700 * time.Millisecond}
 }
 
 type Session struct {
@@ -78,6 +87,7 @@ func (c *Client) Session() Session {
 }
 
 func (c *Client) Logout() {
+	c.invalidateFolderPages()
 	u, _ := url.Parse(Referer)
 	for _, cookie := range c.HTTP.Jar.Cookies(u) {
 		cookie.MaxAge = -1
@@ -92,21 +102,21 @@ type APIError struct{ Code int }
 func (e *APIError) Error() string {
 	switch e.Code {
 	case -101:
-		return "B 站登录已失效，请重新扫码登录"
+		return "bilibili 登录已失效，请重新扫码登录"
 	case -111:
-		return "B 站登录凭据需要刷新，请重新扫码登录"
+		return "bilibili 登录凭据需要刷新，请重新扫码登录"
 	case -403:
-		return "B 站未允许这次操作，请检查账号权限后重试"
+		return "bilibili 未允许这次操作，请检查账号权限后重试"
 	case 11201:
 		return "这条稿件已经在收藏夹中"
 	case 11203:
-		return "B 站收藏夹已达到收藏上限"
+		return "bilibili 收藏夹已达到收藏上限"
 	case -412, -352:
-		return "B 站暂时限制了请求，请稍后重试"
+		return "bilibili 暂时限制了请求，请稍后重试"
 	case -404, 62002:
-		return "这个 B 站视频已失效或不可访问"
+		return "这个 bilibili 视频已失效或不可访问"
 	}
-	return fmt.Sprintf("B 站请求失败（%d）", e.Code)
+	return fmt.Sprintf("bilibili 请求失败（%d）", e.Code)
 }
 func (c *Client) get(ctx context.Context, base, route string, q url.Values, out any) error {
 	u := base + route
@@ -115,12 +125,16 @@ func (c *Client) get(ctx context.Context, base, route string, q url.Values, out 
 	}
 	r, err := http.NewRequestWithContext(ctx, "GET", u, nil)
 	if err != nil {
-		return errors.New("B 站请求地址无效")
+		return errors.New("bilibili 请求地址无效")
 	}
 	return c.request(r, out)
 }
 
 func (c *Client) request(r *http.Request, out any) error {
+	if err := c.acquireRequest(r.Context()); err != nil {
+		return err
+	}
+	defer func() { <-c.requestGate }()
 	r.Header.Set("User-Agent", UserAgent)
 	r.Header.Set("Referer", Referer)
 	res, err := c.HTTP.Do(r)
@@ -128,24 +142,30 @@ func (c *Client) request(r *http.Request, out any) error {
 		if r.Context().Err() != nil {
 			return r.Context().Err()
 		}
-		return errors.New("无法连接 B 站")
+		return errors.New("无法连接 bilibili")
 	}
 	defer res.Body.Close()
+	if res.StatusCode == http.StatusPreconditionFailed || res.StatusCode == http.StatusTooManyRequests {
+		return c.limitRequests(res.Header.Get("Retry-After"))
+	}
 	if res.StatusCode != 200 {
-		return fmt.Errorf("B 站暂时不可用（HTTP %d）", res.StatusCode)
+		return fmt.Errorf("bilibili 暂时不可用（HTTP %d）", res.StatusCode)
 	}
 	var envelope struct {
 		Code int             `json:"code"`
 		Data json.RawMessage `json:"data"`
 	}
 	if json.NewDecoder(io.LimitReader(res.Body, 8<<20)).Decode(&envelope) != nil {
-		return errors.New("B 站响应格式无效")
+		return errors.New("bilibili 响应格式无效")
 	}
 	if envelope.Code != 0 {
+		if envelope.Code == -412 || envelope.Code == -352 {
+			return c.limitRequests(res.Header.Get("Retry-After"))
+		}
 		return &APIError{envelope.Code}
 	}
 	if out != nil && json.Unmarshal(envelope.Data, out) != nil {
-		return errors.New("B 站数据格式无效")
+		return errors.New("bilibili 数据格式无效")
 	}
 	return nil
 }
@@ -208,7 +228,7 @@ type Video struct {
 func (c *Client) Video(ctx context.Context, bvid string) (Video, error) {
 	var v Video
 	if BVID(bvid) != bvid {
-		return v, errors.New("B 站视频编号无效")
+		return v, errors.New("bilibili 视频编号无效")
 	}
 	err := c.get(ctx, c.API, "/x/web-interface/view", url.Values{"bvid": {bvid}}, &v)
 	return v, err
@@ -222,7 +242,7 @@ type Media struct {
 
 func (c *Client) Audio(ctx context.Context, bvid string, cid int64) (Media, error) {
 	if BVID(bvid) != bvid {
-		return Media{}, errors.New("这首歌没有可用的 B 站音源")
+		return Media{}, errors.New("这首歌没有可用的 bilibili 音源")
 	}
 	if cid <= 0 {
 		v, err := c.Video(ctx, bvid)
@@ -260,7 +280,7 @@ func (c *Client) Audio(ctx context.Context, bvid string, cid int64) (Media, erro
 			return Media{URL: u, Type: "m4a"}, nil
 		}
 	}
-	return Media{}, errors.New("B 站未提供可播放音频，请检查 B 站登录和视频权限")
+	return Media{}, errors.New("bilibili 未提供可播放音频，请检查 bilibili 登录和视频权限")
 }
 
 var mixinPermutation = []int{46, 47, 18, 2, 53, 8, 23, 32, 15, 50, 10, 31, 58, 3, 45, 35, 27, 43, 5, 49, 33, 9, 42, 19, 29, 28, 14, 39, 12, 38, 41, 13, 37, 48, 7, 16, 24, 55, 40, 61, 26, 17, 0, 1, 60, 51, 30, 4, 22, 25, 54, 21, 56, 59, 6, 63, 57, 62, 11, 36, 20, 34, 44, 52}
@@ -284,37 +304,24 @@ func sign(q url.Values, key string, now time.Time) url.Values {
 	return out
 }
 func (c *Client) wbiKey(ctx context.Context) (string, error) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
+	c.wbiMu.Lock()
+	defer c.wbiMu.Unlock()
 	if c.wbi != "" && time.Since(c.wbiAt) < time.Hour {
 		return c.wbi, nil
 	}
-	r, err := http.NewRequestWithContext(ctx, "GET", c.API+"/x/web-interface/nav", nil)
-	if err != nil {
-		return "", errors.New("B 站请求地址无效")
-	}
-	r.Header.Set("User-Agent", UserAgent)
-	r.Header.Set("Referer", Referer)
-	res, err := c.HTTP.Do(r)
-	if err != nil {
-		return "", errors.New("无法读取 B 站搜索参数")
-	}
-	defer res.Body.Close()
 	var v struct {
-		Data struct {
-			WBI struct {
-				Image string `json:"img_url"`
-				Sub   string `json:"sub_url"`
-			} `json:"wbi_img"`
-		} `json:"data"`
+		WBI struct {
+			Image string `json:"img_url"`
+			Sub   string `json:"sub_url"`
+		} `json:"wbi_img"`
 	}
-	if json.NewDecoder(io.LimitReader(res.Body, 1<<20)).Decode(&v) != nil {
-		return "", errors.New("B 站搜索参数无效")
+	if err := c.get(ctx, c.API, "/x/web-interface/nav", nil, &v); err != nil {
+		return "", err
 	}
 	stem := func(u string) string { p := path.Base(u); return strings.TrimSuffix(p, path.Ext(p)) }
-	raw := stem(v.Data.WBI.Image) + stem(v.Data.WBI.Sub)
+	raw := stem(v.WBI.Image) + stem(v.WBI.Sub)
 	if len(raw) != 64 {
-		return "", errors.New("B 站搜索参数无效")
+		return "", errors.New("bilibili 搜索参数无效")
 	}
 	var mixed strings.Builder
 	for _, i := range mixinPermutation {
@@ -394,6 +401,41 @@ type FavoriteVideo struct {
 
 func (c *Client) FolderResources(ctx context.Context, id int64, page int) (FolderPage, error) {
 	var v FolderPage
+	c.initRequestGates()
+	select {
+	case c.pageGate <- struct{}{}:
+	case <-ctx.Done():
+		return v, ctx.Err()
+	}
+	defer func() { <-c.pageGate }()
+	if err := ctx.Err(); err != nil {
+		return v, err
+	}
+	key := fmt.Sprintf("%s:%d:%d", c.API, id, page)
+	c.mu.Lock()
+	cached, ok := c.pageCache[key]
+	generation := c.cacheGeneration
+	c.mu.Unlock()
+	if ok && time.Now().Before(cached.expires) {
+		cached.page.Items = append([]FavoriteVideo(nil), cached.page.Items...)
+		return cached.page, nil
+	}
 	err := c.get(ctx, c.API, "/x/v3/fav/resource/list", url.Values{"media_id": {strconv.FormatInt(id, 10)}, "pn": {strconv.Itoa(page)}, "ps": {"20"}}, &v)
+	if err == nil {
+		c.mu.Lock()
+		if c.cacheGeneration == generation {
+			if c.pageCache == nil {
+				c.pageCache = make(map[string]cachedFolderPage)
+			}
+			// Bound memory even when browsing very large collections.
+			if len(c.pageCache) >= 100 {
+				clear(c.pageCache)
+			}
+			saved := v
+			saved.Items = append([]FavoriteVideo(nil), v.Items...)
+			c.pageCache[key] = cachedFolderPage{page: saved, expires: time.Now().Add(2 * time.Minute)}
+		}
+		c.mu.Unlock()
+	}
 	return v, err
 }

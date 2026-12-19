@@ -127,7 +127,7 @@ func (a *app) saveBiliSession() {
 	s.Name, s.UID = a.bili.profile.Name, a.bili.profile.UID
 	s.Face = a.bili.profile.Face
 	if err := saveBiliCredential(s); err != nil {
-		a.say("bili-save", "登录成功，但 B 站登录状态未能保存")
+		a.say("bili-save", "登录成功，但 bilibili 登录状态未能保存")
 	}
 }
 
@@ -157,7 +157,7 @@ func (a *app) openBiliLogin() {
 				return
 			}
 			l.login.code = code
-			l.login.status = "用哔哩哔哩手机端扫码，并确认登录"
+			l.login.status = "用 bilibili 手机端扫码，并确认登录"
 		})
 		if err != nil {
 			return
@@ -178,7 +178,7 @@ func (a *app) openBiliLogin() {
 			case 0:
 				profile, err := client.Account(ctx)
 				if err != nil || !profile.LoggedIn {
-					a.biliLoginError(gen, "B 站账号信息读取失败，请重试")
+					a.biliLoginError(gen, "bilibili 账号信息读取失败，请重试")
 					return
 				}
 				a.post(func() {
@@ -202,7 +202,7 @@ func (a *app) openBiliLogin() {
 					l.err = ""
 					a.saveBiliSession()
 					a.loadBiliFolders()
-					a.say("bili-login", "已登录 B 站")
+					a.say("bili-login", "已登录 bilibili")
 				})
 				return
 			case 86038:
@@ -238,13 +238,13 @@ func (a *app) biliLoginDialog(c *ui.Context) {
 	a.dialog(c, "bili-login", 0.35, &q.open, func(panel ui.Element) {
 		a.dialogPane(panel, 26, false)
 		panel.Width(340).Padding(28, 28, 26, 28).Gap(6).AlignItems(ui.Center)
-		ui.Text(c, "登录 B 站").FontSize(20).FontWeight(700)
+		ui.Text(c, "登录 bilibili").FontSize(20).FontWeight(700)
 		sub := q.status
 		if q.err != "" {
 			sub = q.err
 		}
 		ui.Text(c, sub).FontSize(13).TextColor(p.muted).TextAlign(ui.Center).Margin(0, 0, 14, 0)
-		ui.Box(c.Key("bili-qr")).Size(212, 212).Radius(14).Background(white).Border(1, p.hairline).Label("B 站登录二维码").Children(func() {
+		ui.Box(c.Key("bili-qr")).Size(212, 212).Radius(14).Background(white).Border(1, p.hairline).Label("bilibili 登录二维码").Children(func() {
 			if q.code != nil {
 				opacity := float32(1)
 				if q.err != "" {
@@ -299,7 +299,7 @@ func (a *app) signOutBili() {
 		a.open(route{page: pageBilibili})
 		l.tracks = nil
 	}
-	a.say("bili-logout", "已退出 B 站账号")
+	a.say("bili-logout", "已退出 bilibili 账号")
 }
 func (a *app) loadBiliFolders() {
 	// A first frame can be built before NewWindow returns. Do not start a
@@ -325,7 +325,7 @@ func (a *app) loadBiliFolders() {
 		if err == nil && profile.LoggedIn {
 			folders, err = client.Folders(ctx, profile.UID)
 		} else if err == nil {
-			err = errors.New("B 站登录已失效，请重新扫码登录")
+			err = errors.New("bilibili 登录已失效，请重新扫码登录")
 		}
 		a.post(func() {
 			if version != l.accountVersion || request != l.folderRequest {
@@ -505,7 +505,9 @@ func (a *app) biliFolderPage(c *ui.Context) {
 		return
 	}
 	a.toolRows(c, l.tracks, true, func(c *ui.Context) {
-		a.playlistDetailHeader(c, "B 站收藏夹", l.openName, whaleSongCount(len(l.tracks)), "", func() { a.whaleListCover(c, fmt.Sprintf("bilibili:%d", a.route.id), l.openCover, "") }, func() { a.providerPlaylistControls(c, l.tracks, nil, nil) }, nil)
+		a.playlistDetailHeader(c, "bilibili 收藏夹", l.openName, whaleSongCount(len(l.tracks)), "", func() {
+			a.whaleListCover(c, fmt.Sprintf("bilibili:%d", a.route.id), l.openCover, a.whaleListCount(whale.SourceBilibili, strconv.FormatInt(a.route.id, 10)))
+		}, func() { a.providerPlaylistControls(c, l.tracks, nil, nil) }, nil)
 	})
 }
 func (a *app) openBiliSearch(query string) {
@@ -581,7 +583,7 @@ func (a *app) biliPage(c *ui.Context) {
 					a.searchBili(a.route.query, false)
 				}
 			} else if l.searching {
-				ui.Text(c, "正在搜索 B 站…").TextColor(a.pal.muted)
+				ui.Text(c, "正在搜索 bilibili…").TextColor(a.pal.muted)
 			} else if len(l.search) < l.total {
 				if ui.Button(c, "加载更多").Clicked() {
 					a.searchBili(a.route.query, true)
@@ -593,7 +595,7 @@ func (a *app) biliPage(c *ui.Context) {
 		return
 	}
 	if !l.profile.LoggedIn {
-		a.centered(c, "登录 B 站后查看收藏夹", func() { a.openSettingsAt(settingsAccount) })
+		a.centered(c, "登录 bilibili 后查看收藏夹", func() { a.openSettingsAt(settingsAccount) })
 		return
 	}
 	a.loadBiliFolders()
@@ -632,7 +634,7 @@ func (a *app) biliPage(c *ui.Context) {
 			}
 		})
 		if len(l.folders) == 0 {
-			a.empty(c, "这个 B 站账号还没有收藏夹")
+			a.empty(c, "这个 bilibili 账号还没有收藏夹")
 		}
 	})
 }

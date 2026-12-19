@@ -34,7 +34,7 @@ var sideItems = []sideItem{
 	{id: "whale-recent", label: "最近播放", icon: iconHistory},
 	{id: "whale-lists", label: "本地歌单", icon: iconNote, group: true},
 	{id: "whale-stats", label: "统计", icon: iconCharts},
-	{id: "bilibili-folders", label: "B 站 · 收藏夹", icon: iconNote, group: true},
+	{id: "bilibili-folders", label: "bilibili · 收藏夹", icon: iconNote, group: true},
 	{id: "qq-mine", label: "QQ 音乐 · 我的歌单", icon: iconNote, group: true},
 	{id: "qq-saved", label: "QQ 音乐 · 收藏歌单", icon: iconNote, group: true},
 	{id: "home", label: "为你推荐", icon: iconHome},

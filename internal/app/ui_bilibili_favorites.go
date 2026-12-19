@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"strings"
-	"sync"
 	"time"
 	"unicode/utf8"
 
@@ -39,48 +38,31 @@ func (a *app) loadBiliFolderCovers(account, request uint64) {
 	l := &a.bili
 	client := l.client
 	var folders []bilibili.Folder
-	for _, hidden := range []bool{false, true} {
-		for _, folder := range l.folders {
-			if a.settings.sidebarPlaylistHidden(a.biliSidebarRef(folder.ID, folder.Name)) == hidden {
-				folders = append(folders, folder)
-			}
+	for _, folder := range l.folders {
+		if folder.Cover == "" && !a.settings.sidebarPlaylistHidden(a.biliSidebarRef(folder.ID, folder.Name)) {
+			folders = append(folders, folder)
 		}
 	}
 	if l.coverCancel != nil {
 		l.coverCancel()
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 35*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	l.coverCancel = cancel
 	go func() {
 		defer cancel()
-		jobs := make(chan bilibili.Folder, len(folders))
-		for _, f := range folders {
-			if f.Cover == "" {
-				jobs <- f
+		for _, folder := range folders {
+			if ctx.Err() != nil || client.CoolingDown() {
+				return
+			}
+			cover := client.FolderCover(ctx, folder.ID, folder.Count)
+			if cover != "" {
+				a.post(func() {
+					if l.accountVersion == account && l.folderRequest == request {
+						a.setBiliFolderCover(folder.ID, cover)
+					}
+				})
 			}
 		}
-		close(jobs)
-		var workers sync.WaitGroup
-		for i := 0; i < 3; i++ {
-			workers.Add(1)
-			go func() {
-				defer workers.Done()
-				for folder := range jobs {
-					if ctx.Err() != nil {
-						return
-					}
-					cover := client.FolderCover(ctx, folder.ID, folder.Count)
-					if cover != "" {
-						a.post(func() {
-							if l.accountVersion == account && l.folderRequest == request {
-								a.setBiliFolderCover(folder.ID, cover)
-							}
-						})
-					}
-				}
-			}()
-		}
-		workers.Wait()
 	}()
 }
 
@@ -214,9 +196,9 @@ func (a *app) finishBiliFavorite(account uint64, created bilibili.Folder, target
 	if created.ID > 0 {
 		a.openBiliFolder(created)
 	}
-	message := "收藏夹已创建并同步到 B 站"
+	message := "收藏夹已创建并同步到 bilibili"
 	if len(tracks) > 0 {
-		message = fmt.Sprintf("已将 %d 条稿件添加到 B 站收藏夹", added)
+		message = fmt.Sprintf("已将 %d 条稿件添加到 bilibili 收藏夹", added)
 	}
 	a.say("bili-favorite", message)
 }
@@ -227,9 +209,9 @@ func (a *app) biliFavoriteDialog(c *ui.Context) {
 		a.dialogPane(panel, 26, false)
 		panel.Width(440).TextColor(a.inkOn(false).text)
 		ink := a.inkOn(false)
-		title, sub, action := "添加到 B 站收藏夹", fmt.Sprintf("选中的 %d 条稿件将同步到 B 站", len(d.tracks)), "添加并同步"
+		title, sub, action := "添加到 bilibili 收藏夹", fmt.Sprintf("选中的 %d 条稿件将同步到 bilibili", len(d.tracks)), "添加并同步"
 		if d.create {
-			title, sub, action = "新建 B 站收藏夹", "创建后同步到当前 B 站账号", "创建并同步"
+			title, sub, action = "新建 bilibili 收藏夹", "创建后同步到当前 bilibili 账号", "创建并同步"
 		}
 		if d.busy {
 			action = "正在同步…"

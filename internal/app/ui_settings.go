@@ -799,7 +799,7 @@ func (a *app) settingsAccountPage(k *settingsKit) {
 		a.musicAccountRow(k, "netease", "网易云音乐", nickname, avatar, iconNote, a.openLogin, a.askSignOut)
 		a.musicAccountRow(k, "qq", "QQ 音乐", qqName, a.qq.avatar, iconHeadset, a.openQQLogin, a.askQQSignOut)
 		a.loadBiliFolders()
-		a.musicAccountRow(k, "bilibili", "B 站", a.bili.profile.Name, a.bili.profile.Face, iconHeadset, a.openBiliLogin, a.signOutBili)
+		a.musicAccountRow(k, "bilibili", "bilibili", a.bili.profile.Name, a.bili.profile.Face, iconHeadset, a.openBiliLogin, a.signOutBili)
 	})
 	k.group("听歌时长同步", func() {
 		a.scrobbleRow(k)
