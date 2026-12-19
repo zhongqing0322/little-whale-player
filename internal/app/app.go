@@ -520,6 +520,9 @@ func Run() error {
 	if err := prepareWhaleData(); err != nil {
 		return err
 	}
+	if done, err := whaleProfileDiagnostic(); done {
+		return err
+	}
 	a := &app{
 		playlists:  map[int64]*netease.Playlist{},
 		loadingPl:  map[int64]bool{},

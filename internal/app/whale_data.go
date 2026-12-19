@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"strings"
 	"time"
 
 	"github.com/egoist/mygo"
@@ -28,13 +27,8 @@ func prepareWhaleData() error {
 		candidateData = filepath.Join(config, "DeepSeek", "小鲸鱼播放器")
 	}
 	profiles := filepath.Join(candidateData, "曲库")
-	name := "迁移副本"
-	if data, err := os.ReadFile(filepath.Join(candidateData, "active-profile.txt")); err == nil {
-		value := strings.TrimSpace(string(data))
-		if filepath.IsLocal(value) && filepath.Base(value) == value && strings.HasPrefix(value, "恢复-") {
-			name = value
-		}
-	} else if !os.IsNotExist(err) {
+	name, err := resolveWhaleProfile(profiles, filepath.Join(candidateData, "active-profile.txt"))
+	if err != nil {
 		return err
 	}
 	candidateProfile = filepath.Join(profiles, name)
@@ -87,7 +81,7 @@ func (a *app) whaleDataSettings(k *settingsKit) {
 				a.whaleDataJob("migrate")
 			}
 		})
-		if filepath.Base(candidateProfile) != "迁移副本" {
+		if info, err := os.Stat(filepath.Join(candidateData, "曲库", "迁移副本", "Profile", "Library")); err == nil && info.IsDir() && filepath.Base(candidateProfile) != "迁移副本" {
 			dataSettingsRow(k, "切回最初的旧副本", "改用最初保存的旧资料，不是最近备份；歌曲和统计可能更早或为空。需确认，切换前自动备份。", func() {
 				if k.button("data-reset-pointer", "切回…", nil, a.wh.dataBusy, false).Clicked() {
 					a.prepareWhaleDataSwitch("迁移副本")
