@@ -60,10 +60,14 @@ func Charts() ([]Playlist, error) {
 }
 
 func PlaylistDetail(id int64) (*Playlist, error) {
+	return PlaylistDetailProgress(context.Background(), id, nil)
+}
+
+func PlaylistDetailProgress(ctx context.Context, id int64, publish func(*Playlist)) (*Playlist, error) {
 	if id >= chartIDBase {
 		var data object
 		comm := map[string]any{"ct": 24, "cv": 0}
-		if err := rpcWithComm("musicToplist.ToplistInfoServer", "GetDetail", map[string]any{"topid": id - chartIDBase, "offset": 0, "num": 100, "period": ""}, &data, comm, nil); err != nil {
+		if err := rpcWithCommContext(ctx, "musicToplist.ToplistInfoServer", "GetDetail", map[string]any{"topid": id - chartIDBase, "offset": 0, "num": 100, "period": ""}, &data, comm, nil); err != nil {
 			return nil, err
 		}
 		info := obj(data["data"])
@@ -75,24 +79,25 @@ func PlaylistDetail(id int64) (*Playlist, error) {
 			return nil, fmt.Errorf("qqmusic: chart %d has no songs", id-chartIDBase)
 		}
 		p := &Playlist{ID: id, Name: text(info, "title"), CoverURL: text(info, "headPicUrl", "frontPicUrl"), Description: text(info, "intro"), TrackCount: int(number(info, "totalNum")), UpdateFreq: text(info, "updateTime"), Tracks: tracks}
+		publishQQPlaylist(p, publish)
 		return p, nil
 	}
 	if isOwnedPlaylist(id) {
-		return ownedPlaylist(id)
+		return ownedPlaylistProgress(ctx, id, publish)
 	}
 	var data object
-	err := cgi("/qzone/fcg-bin/fcg_ucc_getcdinfo_byids_cp.fcg", url.Values{"disstid": {strconv.FormatInt(id, 10)}, "type": {"1"}, "json": {"1"}, "utf8": {"1"}, "onlysong": {"0"}, "new_format": {"1"}}, &data)
+	err := cgiContext(ctx, "/qzone/fcg-bin/fcg_ucc_getcdinfo_byids_cp.fcg", url.Values{"disstid": {strconv.FormatInt(id, 10)}, "type": {"1"}, "json": {"1"}, "utf8": {"1"}, "onlysong": {"0"}, "new_format": {"1"}}, &data)
 	if err != nil {
 		var protocol *ProtocolError
 		if !errors.As(err, &protocol) || protocol.Code != 10 || sessionSnapshot().MusicKey == "" {
 			return nil, err
 		}
-		return authenticatedPlaylist(id)
+		return authenticatedPlaylistProgress(ctx, id, publish)
 	}
 	entries := objects(data, "cdlist")
 	if len(entries) == 0 {
 		if s := sessionSnapshot(); s.MusicKey != "" && s.EncryptUin != "" {
-			return ownedPlaylist(id)
+			return ownedPlaylistProgress(ctx, id, publish)
 		}
 		return nil, fmt.Errorf("qqmusic: playlist %d not found", id)
 	}
@@ -102,17 +107,22 @@ func PlaylistDetail(id int64) (*Playlist, error) {
 	p.Creator.UserID = number(info, "uin")
 	if len(p.Tracks) == 0 && p.TrackCount > 0 {
 		if s := sessionSnapshot(); s.MusicKey != "" && s.EncryptUin != "" {
-			return ownedPlaylist(id)
+			return ownedPlaylistProgress(ctx, id, publish)
 		}
 	}
 	if p.TrackCount == 0 {
 		p.TrackCount = len(p.Tracks)
 	}
+	publishQQPlaylist(p, publish)
 	return p, nil
 }
 
 // Private owned playlists can return a successful empty shell from the public CGI.
 func ownedPlaylist(id int64) (*Playlist, error) {
+	return ownedPlaylistProgress(context.Background(), id, nil)
+}
+
+func ownedPlaylistProgress(ctx context.Context, id int64, publish func(*Playlist)) (*Playlist, error) {
 	s := sessionSnapshot()
 	fetchPage := func(ctx context.Context, begin int) (object, []Track, int, error) {
 		var data object
@@ -125,7 +135,7 @@ func ownedPlaylist(id int64) (*Playlist, error) {
 		}
 		return data, convertTracks(entries), len(entries), nil
 	}
-	first, firstTracks, firstCount, err := fetchPage(context.Background(), 0)
+	first, firstTracks, firstCount, err := fetchPage(ctx, 0)
 	if err != nil {
 		return nil, err
 	}
@@ -135,6 +145,8 @@ func ownedPlaylist(id int64) (*Playlist, error) {
 		capHint = total
 	}
 	tracks := append(make([]Track, 0, capHint), firstTracks...)
+	emit := func() { publishQQPlaylist(ownedPlaylistSnapshot(id, first, tracks, total), publish) }
+	emit()
 	endsPlaylist := func(data object, rawCount int) bool {
 		// A full page can still have successors when the server omits hasmore.
 		return rawCount == 0 || !playlistHasMore(data) && (rawCount < playlistPageSize || data["hasmore"] != nil)
@@ -144,12 +156,13 @@ func ownedPlaylist(id int64) (*Playlist, error) {
 	nextPage := 1
 	if !done && firstCount == playlistPageSize && total > playlistPageSize {
 		pages := min((total-1)/playlistPageSize, 99)
-		for _, res := range prefetchPlaylistPages(pages, fetchPage, playlistHasMore) {
+		for res := range streamPlaylistPages(ctx, pages, fetchPage, playlistHasMore) {
 			if res.err != nil {
 				return nil, res.err
 			}
 			nextPage++
 			tracks = append(tracks, res.tracks...)
+			emit()
 			offset += res.rawCount
 			done = endsPlaylist(res.data, res.rawCount) || total > 0 && offset >= total
 			if done || res.rawCount < playlistPageSize {
@@ -158,21 +171,16 @@ func ownedPlaylist(id int64) (*Playlist, error) {
 		}
 	}
 	for page := nextPage; !done && page < 100; page++ {
-		data, next, rawCount, err := fetchPage(context.Background(), offset)
+		data, next, rawCount, err := fetchPage(ctx, offset)
 		if err != nil {
 			return nil, err
 		}
 		tracks = append(tracks, next...)
+		emit()
 		offset += rawCount
 		done = endsPlaylist(data, rawCount) || total > 0 && offset >= total
 	}
-	info := obj(first["dirinfo"])
-	p := &Playlist{ID: id, Name: text(info, "title"), CoverURL: text(info, "picurl"), Description: text(info, "desc"), TrackCount: total, Tracks: tracks}
-	p.Creator.Nickname = text(info, "host_nick")
-	if p.TrackCount == 0 {
-		p.TrackCount = len(tracks)
-	}
-	return p, nil
+	return ownedPlaylistSnapshot(id, first, tracks, total), nil
 }
 
 func playlistHasMore(data object) bool {
@@ -203,12 +211,16 @@ func playlistSongEntries(data object, module, method string) ([]object, error) {
 }
 
 func authenticatedPlaylist(id int64) (*Playlist, error) {
+	return authenticatedPlaylistProgress(context.Background(), id, nil)
+}
+
+func authenticatedPlaylistProgress(ctx context.Context, id int64, publish func(*Playlist)) (*Playlist, error) {
 	var first object
 	var tracks []Track
 	var total int
 	for page := 0; page < 10; page++ {
 		var data object
-		if err := rpc("music.srfDissInfo.aiDissInfo", "uniform_get_Dissinfo", map[string]any{"disstid": id, "userinfo": 1, "tag": 1, "orderlist": 1, "song_begin": len(tracks), "song_num": 1000, "onlysonglist": 0, "enc_host_uin": ""}, &data); err != nil {
+		if err := rpcWithCommContext(ctx, "music.srfDissInfo.aiDissInfo", "uniform_get_Dissinfo", map[string]any{"disstid": id, "userinfo": 1, "tag": 1, "orderlist": 1, "song_begin": len(tracks), "song_num": 1000, "onlysonglist": 0, "enc_host_uin": ""}, &data, nil, nil); err != nil {
 			return nil, err
 		}
 		entries, err := playlistSongEntries(data, "music.srfDissInfo.aiDissInfo", "uniform_get_Dissinfo")
@@ -227,6 +239,7 @@ func authenticatedPlaylist(id int64) (*Playlist, error) {
 			break
 		}
 		tracks = append(tracks, next...)
+		publishQQPlaylist(ownedPlaylistSnapshot(id, first, tracks, total), publish)
 		if !playlistHasMore(data) || total > 0 && len(tracks) >= total {
 			break
 		}

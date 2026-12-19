@@ -1,6 +1,7 @@
 package app
 
 import (
+	"context"
 	"fmt"
 	"html"
 	"strings"
@@ -47,6 +48,12 @@ type qqLib struct {
 	openCover                    string
 	openCreator, openDescription string
 	request                      uint64
+	playlistCache                map[int64]qqPlaylistSnapshot
+	playlistLoading              playlistLoadingState
+	readCancel                   context.CancelFunc
+	renderedTracks               []netease.Track
+	renderedSource               *qqmusic.Track
+	renderedLength               int
 }
 
 // qqPage lists the account's playlists: those it made, then those it saved.
@@ -198,9 +205,7 @@ func qqCover(pl qqmusic.Playlist) string {
 
 // openQQPlaylist reads a playlist's songs and shows them.
 func (a *app) openQQPlaylist(pl qqmusic.Playlist) {
-	if a.qql.openID != pl.ID || a.qql.trackErr != "" {
-		a.loadQQPlaylist(pl)
-	}
+	a.startQQPlaylist(pl, false)
 	a.open(route{page: pageQQPlaylist, id: pl.ID})
 }
 
@@ -216,75 +221,17 @@ func (l *qqLib) playlistInfo(id int64) (qqmusic.Playlist, bool) {
 }
 
 func (a *app) showQQPlaylist(id int64) {
-	if a.qql.openID == id {
+	if a.qql.openID == id && a.qql.playlistLoading.loading {
 		return
 	}
 	if list, ok := a.qql.playlistInfo(id); ok {
-		a.loadQQPlaylist(list)
+		a.startQQPlaylist(list, false)
 		return
 	}
-	a.loadQQPlaylist(qqmusic.Playlist{ID: id, Name: "QQ 音乐歌单"})
+	a.startQQPlaylist(qqmusic.Playlist{ID: id, Name: "QQ 音乐歌单"}, false)
 }
 
-func (a *app) loadQQPlaylist(pl qqmusic.Playlist) {
-	l := &a.qql
-	l.openPrivate = pl.Privacy == 10
-	l.openID, l.openName, l.tracks, l.tracksIn = pl.ID, pl.Name, nil, false
-	l.openCover, l.trackErr = qqCover(pl), ""
-	l.openCreator, l.openDescription = pl.Creator.Nickname, qqBrowseDescription(pl.Description)
-	l.request++
-	request := l.request
-	if len(pl.Tracks) > 0 {
-		l.tracks, l.tracksIn = pl.Tracks, true
-	}
-	if l.tracksIn {
-		return
-	}
-	go func() {
-		detail, err := qqmusic.PlaylistDetail(pl.ID)
-		a.post(func() {
-			if request != l.request {
-				return
-			}
-			if err != nil || detail == nil {
-				l.trackErr = "这个歌单暂时读不到"
-				return
-			}
-			if detail.Name != "" {
-				l.openName = detail.Name
-			}
-			if detail.Creator.Nickname != "" {
-				l.openCreator = detail.Creator.Nickname
-			}
-			if detail.Description != "" {
-				l.openDescription = qqBrowseDescription(detail.Description)
-			}
-			if cover := qqCover(*detail); cover != "" {
-				l.openCover = cover
-			}
-			l.tracks, l.tracksIn = detail.Tracks, len(detail.Tracks) > 0 || len(detail.TrackIDs) == 0
-			if len(detail.Tracks) == 0 && len(detail.TrackIDs) > 0 {
-				ids := make([]int64, 0, len(detail.TrackIDs))
-				for _, entry := range detail.TrackIDs {
-					ids = append(ids, entry.ID)
-				}
-				go func() {
-					tracks, err := qqmusic.SongDetails(ids)
-					a.post(func() {
-						if request != l.request {
-							return
-						}
-						if err == nil {
-							l.tracks, l.tracksIn = tracks, true
-						} else {
-							l.trackErr = "歌曲读取失败，请重试"
-						}
-					})
-				}()
-			}
-		})
-	}()
-}
+func (a *app) loadQQPlaylist(pl qqmusic.Playlist) { a.startQQPlaylist(pl, true) }
 
 var qqDescriptionBreaks = strings.NewReplacer("<br>", "\n", "<br/>", "\n", "<br />", "\n", "<BR>", "\n")
 
@@ -299,17 +246,9 @@ func (a *app) qqPlaylistPage(c *ui.Context) {
 		a.centered(c, "登录 QQ 音乐后查看歌单", func() { a.openSettingsAt(settingsAccount) })
 		return
 	}
-	if l.trackErr != "" {
-		a.centered(c, l.trackErr, func() { a.openQQPlaylist(qqmusic.Playlist{ID: l.openID, Name: l.openName, CoverURL: l.openCover}) })
-		return
-	}
-	if !l.tracksIn {
-		a.centered(c, "正在读取歌曲…", nil)
-		return
-	}
-	tracks := qqTracks(l.tracks)
+	tracks := a.qqDisplayedTracks()
 	header := func(c *ui.Context) {
-		meta := whaleSongCount(len(tracks))
+		meta := playlistProgressMeta(l.playlistLoading.total, len(tracks), l.playlistLoading)
 		if l.openCreator != "" {
 			meta = l.openCreator + " · " + meta
 		}
@@ -321,10 +260,13 @@ func (a *app) qqPlaylistPage(c *ui.Context) {
 			if list, ok := l.playlistInfo(l.openID); ok {
 				groups, head = a.qqPlaylistMenu(list), a.qqPlaylistDetailsHead(list)
 			}
+			groups = append(groups, []menuAction{{label: "刷新歌单", icon: iconRefresh, do: func() { a.loadQQPlaylist(qqmusic.Playlist{ID: l.openID, Name: l.openName, CoverURL: l.openCover}) }}})
 			a.providerPlaylistControls(c, tracks, groups, head)
 		}, nil)
 	}
-	a.toolRows(c, tracks, true, header)
+	a.toolRows(c, tracks, true, header, func(c *ui.Context) {
+		a.playlistLoadingFooter(c, l.playlistLoading, "歌单", func() { a.loadQQPlaylist(qqmusic.Playlist{ID: l.openID, Name: l.openName, CoverURL: l.openCover}) })
+	})
 }
 
 func qqTracks(songs []qqmusic.Track) []netease.Track {

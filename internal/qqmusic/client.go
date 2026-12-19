@@ -241,12 +241,16 @@ func readHTTP(req *http.Request) ([]byte, error) {
 var jsonpPattern = regexp.MustCompile(`(?s)^\w+\((.*)\);?\s*$`)
 
 func cgi(path string, q url.Values, out any) error {
+	return cgiContext(context.Background(), path, q, out)
+}
+
+func cgiContext(ctx context.Context, path string, q url.Values, out any) error {
 	if q == nil {
 		q = url.Values{}
 	}
 	q.Set("format", "json")
 	q.Set("outCharset", "utf-8")
-	req, err := http.NewRequest(http.MethodGet, "https://c.y.qq.com"+path+"?"+q.Encode(), nil)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "https://c.y.qq.com"+path+"?"+q.Encode(), nil)
 	if err != nil {
 		return err
 	}

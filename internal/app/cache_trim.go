@@ -122,6 +122,11 @@ func (a *app) trimPageCaches() {
 			delete(a.pageSeen, r)
 		}
 	}
+	for id := range a.playlistLoads {
+		if a.playlists[id] == nil && !a.loadingPl[id] {
+			delete(a.playlistLoads, id)
+		}
+	}
 }
 
 // pushHistory adds the page left to the back history, which keeps only

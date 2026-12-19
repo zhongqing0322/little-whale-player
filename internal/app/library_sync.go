@@ -1,6 +1,7 @@
 package app
 
 import (
+	"context"
 	"time"
 
 	"netease-music-mygo/internal/netease"
@@ -9,6 +10,7 @@ import (
 const personalRefreshGap = 5 * time.Second
 
 var (
+	fetchPlaylistProgress  func(context.Context, int64, func(*netease.Playlist)) (*netease.Playlist, error)
 	fetchPlaylist          = netease.PlaylistDetail
 	fetchLiked             = netease.LikedIDs
 	fetchPersonalPlaylists = netease.UserPlaylists

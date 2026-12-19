@@ -468,6 +468,10 @@ const (
 
 // songDetailBatchOf returns the details of one batch of ids.
 func songDetailBatchOf(batch []int64) ([]Track, error) {
+	return songDetailBatchContext(context.Background(), batch)
+}
+
+func songDetailBatchContext(ctx context.Context, batch []int64) ([]Track, error) {
 	c := make([]map[string]int64, len(batch))
 	for i, id := range batch {
 		c[i] = map[string]int64{"id": id}
@@ -478,7 +482,7 @@ func songDetailBatchOf(batch []int64) ([]Track, error) {
 		Songs      []Track     `json:"songs"`
 		Privileges []Privilege `json:"privileges"`
 	}
-	if err := eapiPost("/api/v3/song/detail", map[string]any{"c": string(b)}, &res); err != nil {
+	if err := eapiPostContext(ctx, "/api/v3/song/detail", map[string]any{"c": string(b)}, &res); err != nil {
 		return nil, err
 	}
 	if res.Code != 200 {

@@ -302,7 +302,11 @@ func (a *app) playlistPage(c *ui.Context) {
 		a.trackSkeleton(c, s, true, func(c *ui.Context) { a.playlistHeaderSkeleton(c, s) })
 		return
 	}
-	a.toolRows(c, pl.Tracks, true, func(c *ui.Context) { a.playlistHeader(c, pl) })
+	a.toolRows(c, pl.Tracks, true, func(c *ui.Context) { a.playlistHeader(c, pl) }, func(c *ui.Context) {
+		if state := a.playlistLoads[id]; state != nil {
+			a.playlistLoadingFooter(c, *state, "歌单", func() { a.loadPlaylist(id, false) })
+		}
+	})
 }
 
 func (a *app) playlistHeader(c *ui.Context, pl *netease.Playlist) {
@@ -311,7 +315,11 @@ func (a *app) playlistHeader(c *ui.Context, pl *netease.Playlist) {
 	if pl.UpdateFreq != "" {
 		kind = "榜单 · " + pl.UpdateFreq
 	}
-	meta := []string{whaleSongCount(len(pl.Tracks))}
+	count := whaleSongCount(len(pl.Tracks))
+	if state := a.playlistLoads[pl.ID]; state != nil {
+		count = playlistProgressMeta(pl.TrackCount, len(pl.Tracks), *state)
+	}
+	meta := []string{count}
 	if pl.Creator.Nickname != "" {
 		meta = append([]string{pl.Creator.Nickname}, meta...)
 	}
@@ -418,8 +426,6 @@ func (a *app) trackAvailabilityBadge(c *ui.Context, tr *netease.Track) {
 	if tr.Provider == "bilibili" {
 		if tr.BiliBVID == "" {
 			label, tip = "暂不支持", "此歌曲未提供 bilibili 音源"
-		} else {
-			label, tip = "bilibili", "播放权限由 bilibili 决定"
 		}
 	} else if tr.QQID > 0 {
 		label = a.qqAvailabilityLabel(tr, c.Now())

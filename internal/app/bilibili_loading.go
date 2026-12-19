@@ -66,12 +66,18 @@ func (a *app) applyBiliFolderSnapshot(account, request uint64, id int64, snapsho
 	if account != l.accountVersion || request != l.request || id != l.openID {
 		return
 	}
+	wasLoading := l.tracksLoading
+	l.progress.received, l.progress.total = len(snapshot.tracks), max(snapshot.info.Count, len(snapshot.tracks))
+	l.tracksLoading, l.progress.loading = !snapshot.complete, !snapshot.complete
+	if !showPlaylistProgress(l.tracks, snapshot.tracks, snapshot.complete) {
+		return
+	}
 	if l.folderCache == nil {
 		l.folderCache = make(map[int64]biliFolderSnapshot)
 	}
 	// If playback started from the still-loading list, extend that unchanged
 	// queue as pages arrive. Never replace playback or undo a listener's edits.
-	if a.pl != nil && l.tracksLoading && a.wh.playlistSource == whale.SourceBilibili && a.wh.playlistID == fmt.Sprint(id) {
+	if a.pl != nil && wasLoading && a.wh.playlistSource == whale.SourceBilibili && a.wh.playlistID == fmt.Sprint(id) {
 		if more := biliQueueExtension(l.tracks, snapshot.tracks, a.pl.Queue()); len(more) > 0 {
 			a.pl.AddToQueue(more)
 		}
@@ -124,7 +130,10 @@ func (a *app) trimBiliFolderCache() {
 
 func (a *app) refreshBiliFolder() {
 	id := a.bili.openID
-	delete(a.bili.folderCache, id)
+	if cached, ok := a.bili.folderCache[id]; ok {
+		cached.savedAt = time.Time{}
+		a.bili.folderCache[id] = cached
+	}
 	a.bili.client.InvalidateFolder(id)
 	a.loadBiliFolder(id)
 }

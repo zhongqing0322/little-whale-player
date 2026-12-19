@@ -43,6 +43,7 @@ type biliMusicState struct {
 	tracksLoading           bool
 	folderTotal             int
 	folderCache             map[int64]biliFolderSnapshot
+	progress                playlistLoadingState
 	trackErr                string
 	request                 uint64
 	readCancel              context.CancelFunc
@@ -411,6 +412,14 @@ func (a *app) openBiliFolder(folder bilibili.Folder) {
 func (a *app) loadBiliFolder(id int64) {
 	a.initBili()
 	l := &a.bili
+	if l.openID == id && l.tracksLoaded {
+		if _, ok := l.folderCache[id]; !ok {
+			if l.folderCache == nil {
+				l.folderCache = make(map[int64]biliFolderSnapshot)
+			}
+			l.folderCache[id] = biliFolderSnapshot{info: bilibili.Folder{ID: id, Name: l.openName, Cover: l.openCover, Count: l.folderTotal}, tracks: l.tracks, complete: !l.tracksLoading, nextPage: 1}
+		}
+	}
 	if l.readCancel != nil {
 		l.readCancel()
 	}
@@ -427,14 +436,18 @@ func (a *app) loadBiliFolder(id int64) {
 	}
 	l.openName, l.openCover, l.folderTotal = info.Name, info.Cover, info.Count
 	seed := biliFolderSnapshot{info: info, nextPage: 1}
-	if cached, ok := l.folderCache[id]; ok && time.Since(cached.savedAt) < biliFolderCacheAge {
+	l.progress = playlistLoadingState{total: info.Count}
+	if cached, ok := l.folderCache[id]; ok {
 		cached.usedAt = time.Now()
-		seed = cached
-		a.applyBiliFolderSnapshot(account, request, id, seed)
-		if seed.complete {
-			return
+		a.applyBiliFolderSnapshot(account, request, id, cached)
+		if time.Since(cached.savedAt) < biliFolderCacheAge {
+			seed = cached
+			if seed.complete {
+				return
+			}
 		}
 	}
+	l.progress = playlistLoadingState{loading: true, refreshing: l.tracksLoaded, total: l.folderTotal, received: len(l.tracks)}
 	// Visible contents take priority over optional sidebar cover lookups.
 	if l.coverCancel != nil {
 		l.coverCancel()
@@ -453,6 +466,7 @@ func (a *app) loadBiliFolder(id int64) {
 				return
 			}
 			l.tracksLoading = false
+			l.progress.loading = false
 			if err != nil {
 				if errors.Is(err, context.DeadlineExceeded) {
 					l.trackErr = "读取超时，已保留读到的歌曲，请稍后继续"
@@ -460,6 +474,7 @@ func (a *app) loadBiliFolder(id int64) {
 					l.trackErr = err.Error()
 				}
 			}
+			l.progress.err = l.trackErr
 			if l.loaded && !client.CoolingDown() {
 				a.loadBiliFolderCovers(account, l.folderRequest)
 			}
@@ -488,10 +503,12 @@ func biliTracks(videos []bilibili.SearchVideo) []netease.Track {
 }
 func (a *app) biliFolderPage(c *ui.Context) {
 	l := &a.bili
-	meta := whaleSongCount(max(l.folderTotal, len(l.tracks)))
-	if l.tracksLoading && len(l.tracks) > 0 {
-		meta += fmt.Sprintf(" · 已读取 %d 首", len(l.tracks))
+	state := l.progress
+	state.loading, state.err = l.tracksLoading, l.trackErr
+	if state.received == 0 && l.tracksLoaded {
+		state.received = len(l.tracks)
 	}
+	meta := playlistProgressMeta(l.folderTotal, len(l.tracks), state)
 	header := func(c *ui.Context) {
 		a.playlistDetailHeader(c, "bilibili 收藏夹", l.openName, meta, "", func() {
 			a.whaleListCover(c, fmt.Sprintf("bilibili:%d", a.route.id), l.openCover, a.whaleListCount(whale.SourceBilibili, strconv.FormatInt(a.route.id, 10)))
@@ -500,20 +517,7 @@ func (a *app) biliFolderPage(c *ui.Context) {
 		}, nil)
 	}
 	footer := func(c *ui.Context) {
-		if l.trackErr != "" {
-			ui.Column(c).Padding(16).Gap(8).AlignItems(ui.Center).Children(func() {
-				ui.Text(c, l.trackErr).FontSize(12).TextColor(a.pal.muted)
-				if ui.Button(c.Key("bili-read-retry"), "继续读取").Clicked() {
-					a.loadBiliFolder(a.route.id)
-				}
-			})
-		} else if l.tracksLoading {
-			message := "正在读取收藏夹…"
-			if l.tracksLoaded {
-				message = "正在补齐其余歌曲…"
-			}
-			ui.Text(c, message).FontSize(12).TextColor(a.pal.muted).Padding(16)
-		}
+		a.playlistLoadingFooter(c, state, "收藏夹", func() { a.loadBiliFolder(a.route.id) })
 	}
 	a.toolRows(c, l.tracks, true, header, footer)
 }

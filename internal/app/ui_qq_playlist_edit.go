@@ -122,6 +122,7 @@ func (a *app) runQQPlaylistEdit(id int64, write func() (qqmusic.Playlist, error)
 				return
 			}
 			l.edit = qqPlaylistEdit{}
+			delete(l.playlistCache, id)
 			if changed.ID != 0 {
 				found := false
 				for i := range l.made {
@@ -240,6 +241,7 @@ func (a *app) removeQQPlaylist(id int64, saved bool) {
 				return
 			}
 			l.edit = qqPlaylistEdit{}
+			delete(l.playlistCache, id)
 			*lists = slices.DeleteFunc(*lists, matches)
 			if l.openID == id {
 				l.openID, l.tracksIn, l.tracks = 0, false, nil

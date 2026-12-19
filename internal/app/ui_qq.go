@@ -143,6 +143,9 @@ func (a *app) signOutQQ() {
 	if a.pl.Radio() == qqFMRadio || a.radioStarting == qqFMRadio {
 		a.exitRadio()
 	}
+	if a.qql.readCancel != nil {
+		a.qql.readCancel()
+	}
 	qqmusic.Logout()
 	qqName = ""
 	a.qq = qqLogin{gen: a.qq.gen + 1}
@@ -247,11 +250,23 @@ func (a *app) applyQQProfile(profile *qqmusic.Profile) {
 		a.qq.avatar = profile.AvatarURL
 	}
 	if a.qql.uid != profile.UserID {
+		if a.qql.readCancel != nil {
+			a.qql.readCancel()
+		}
+		a.qql.accountVersion++
+		a.qql.request++
+		a.qql.playlistCache = nil
+		a.qql.playlistLoading = playlistLoadingState{}
+		a.qql.renderedTracks = nil
 		a.qql.likes = nil
 		a.qql.daily = qqDailyRecommendations{}
 		a.qql.home = qqHomeBrowse{deck: qqDiscovery{tab: a.qql.home.deck.tab}}
 		a.qql.collection, a.qql.artist = nil, nil
 		a.qql.uid = profile.UserID
+		if a.win != nil && a.route.page == pageQQPlaylist {
+			a.qql.tracks, a.qql.tracksIn = nil, false
+			a.startQQPlaylist(qqmusic.Playlist{ID: a.route.id, Name: "QQ 音乐歌单"}, true)
+		}
 	}
 	qqName = a.qq.qqDisplayName()
 	if a.pl.Radio() == qqFMRadio {

@@ -208,20 +208,21 @@ type app struct {
 	homeGen           int       // counts loads of the home page, to drop what an old one gives
 	homeAt            time.Time // when what the home page shows was asked for
 
-	playlists   map[int64]*netease.Playlist
-	loadingPl   map[int64]bool
-	plErr       map[int64]string
-	artists     map[int64]*artistData
-	artistTab   int // what an artist's page lists: artistHot, artistLatest, artistAlbums or artistEvents
-	albums      map[int64]*albumData
-	users       map[int64]*userData
-	podcasts    map[int64]*podcastData
-	podcastTab  *podcastTab // the podcasts tab's lists
-	trackList   ui.ListState
-	trackLayout trackRowLayout
-	trackRow    []int // the row of trackList each song shown is at
-	groupRow    []int // the row of trackList each album's title is at, sorted by album
-	batch       batchSelection
+	playlists     map[int64]*netease.Playlist
+	loadingPl     map[int64]bool
+	playlistLoads map[int64]*playlistLoadingState
+	plErr         map[int64]string
+	artists       map[int64]*artistData
+	artistTab     int // what an artist's page lists: artistHot, artistLatest, artistAlbums or artistEvents
+	albums        map[int64]*albumData
+	users         map[int64]*userData
+	podcasts      map[int64]*podcastData
+	podcastTab    *podcastTab // the podcasts tab's lists
+	trackList     ui.ListState
+	trackLayout   trackRowLayout
+	trackRow      []int // the row of trackList each song shown is at
+	groupRow      []int // the row of trackList each album's title is at, sorted by album
+	batch         batchSelection
 	// Where the page and the sidebar are scrolled, kept while Now Playing
 	// covers them, unbuilt.
 	pageScroll ui.ScrollState
@@ -512,6 +513,7 @@ func (a *app) showMain() {
 
 // Run runs the app until it quits.
 func Run() error {
+	fetchPlaylistProgress = netease.PlaylistDetailProgress
 	if err := prepareIsolatedProfile(); err != nil {
 		return err
 	}

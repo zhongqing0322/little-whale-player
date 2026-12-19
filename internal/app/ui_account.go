@@ -107,6 +107,7 @@ func (a *app) signedIn(prof *netease.Profile) {
 	// What the listener may play, and follows, changed: load the pages
 	// again.
 	a.playlists = map[int64]*netease.Playlist{}
+	a.playlistLoads = nil
 	a.loadingPl = map[int64]bool{}
 	a.plErr = map[int64]string{}
 	a.artists, a.albums, a.users, a.podcasts = map[int64]*artistData{}, map[int64]*albumData{}, map[int64]*userData{}, map[int64]*podcastData{}

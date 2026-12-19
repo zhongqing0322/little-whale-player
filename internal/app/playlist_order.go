@@ -53,7 +53,7 @@ func (a *app) orderable(tracks []netease.Track) *netease.Playlist {
 		return nil
 	}
 	pl := a.playlists[a.route.id]
-	if pl == nil || len(pl.Tracks) != len(tracks) {
+	if pl == nil || len(pl.Tracks) != len(tracks) || a.playlistStillPartial(pl) {
 		return nil
 	}
 	return pl
@@ -63,7 +63,7 @@ func (a *app) orderable(tracks []netease.Track) *netease.Playlist {
 // before, or to netease.AtEnd, and tells NetEase.
 func (a *app) moveSongs(pid int64, songs []int64, before int64) {
 	pl := a.playlists[pid]
-	if pl == nil || len(songs) == 0 {
+	if pl == nil || len(songs) == 0 || a.playlistStillPartial(pl) {
 		return
 	}
 	was := pl.Tracks
@@ -188,4 +188,10 @@ func listedIn(tracks []netease.Track, order []int64) bool {
 		}
 	}
 	return i == len(tracks)
+}
+
+// Ordering a partial view would omit songs that have not arrived yet.
+func (a *app) playlistStillPartial(pl *netease.Playlist) bool {
+	state := a.playlistLoads[pl.ID]
+	return state != nil && len(pl.Tracks) < max(pl.TrackCount, state.total)
 }

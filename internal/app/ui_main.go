@@ -1,6 +1,7 @@
 package app
 
 import (
+	"context"
 	"runtime"
 	"time"
 
@@ -1011,20 +1012,42 @@ func (a *app) askPlaylist(id int64) {
 		return
 	}
 	a.loadingPl[id] = true
+	if a.playlistLoads == nil {
+		a.playlistLoads = make(map[int64]*playlistLoadingState)
+	}
+	load := &playlistLoadingState{loading: true, refreshing: a.playlists[id] != nil}
+	a.playlistLoads[id] = load
 	delete(a.plErr, id)
 	gen := a.accountGen
 	revision, order := a.likeRevision, a.orderRevision
 	go func() {
-		pl, err := fetchPlaylist(id)
+		ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
+		defer cancel()
+		var pl *netease.Playlist
+		var err error
+		if fetchPlaylistProgress != nil {
+			pl, err = fetchPlaylistProgress(ctx, id, func(snapshot *netease.Playlist) {
+				a.postQuiet(func() bool { return a.route.page == pagePlaylist && a.route.id == id })(func() {
+					if gen != a.accountGen || a.playlistLoads[id] != load || order != a.orderRevision || a.orderEdits[id] != nil || revision != a.likeRevision && a.isLikedPlaylist(id) {
+						return
+					}
+					a.applyNeteasePlaylistProgress(id, snapshot, false)
+				})
+			})
+		} else {
+			pl, err = fetchPlaylist(id)
+		}
 		a.post(func() {
 			if gen == a.accountGen && a.playlists[id] != nil && (order != a.orderRevision || a.orderEdits[id] != nil) {
 				// Songs moved meanwhile: what came may be from before.
 				delete(a.loadingPl, id)
+				load.loading = false
 				a.playWanted(id)
 				return
 			}
 			if gen == a.accountGen && revision != a.likeRevision && a.isLikedPlaylist(id) {
 				delete(a.loadingPl, id)
+				load.loading = false
 				// Keep a local edit on screen; an initial load can ask again.
 				if a.playlists[id] == nil {
 					a.askPlaylist(id)
@@ -1060,6 +1083,13 @@ func (a *app) playlistAnswered(gen int, id int64, pl *netease.Playlist, err erro
 		return
 	}
 	delete(a.loadingPl, id)
+	if state := a.playlistLoads[id]; state != nil {
+		state.loading = false
+		state.err = ""
+		if err != nil {
+			state.err = "歌单读取未完成，已保留现有歌曲，请稍后重试"
+		}
+	}
 	if err != nil {
 		if a.wantsPlaylist(id) {
 			a.playlistPlay = nil
@@ -1067,7 +1097,7 @@ func (a *app) playlistAnswered(gen int, id int64, pl *netease.Playlist, err erro
 		a.plErr[id] = "歌单加载失败"
 		return
 	}
-	a.playlists[id] = pl
+	a.applyNeteasePlaylistProgress(id, pl, true)
 	if a.playlistAt == nil {
 		a.playlistAt = map[int64]time.Time{}
 	}
