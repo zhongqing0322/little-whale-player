@@ -26,7 +26,7 @@ type Release struct {
 
 func (r Release) URL() string { return Repository + "/releases/tag/" + r.Tag }
 
-var versionPattern = regexp.MustCompile(`^v?(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$`)
+var versionPattern = regexp.MustCompile(`^v?(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(?:\.(0|[1-9][0-9]*))?(-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$`)
 
 func parse(version string) ([3]int64, bool, error) {
 	var parts [3]int64
@@ -35,6 +35,9 @@ func parse(version string) ([3]int64, bool, error) {
 		return parts, false, errors.New("版本号格式无效")
 	}
 	for i := range parts {
+		if m[i+1] == "" {
+			continue
+		}
 		n, err := strconv.ParseInt(m[i+1], 10, 32)
 		if err != nil {
 			return parts, false, errors.New("版本号格式无效")

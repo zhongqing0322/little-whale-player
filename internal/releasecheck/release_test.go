@@ -12,6 +12,8 @@ func TestReleaseVersionComparison(t *testing.T) {
 		release, current string
 		newer            bool
 	}{
+		{"v3.1", "3.0", true}, {"v3.10", "3.9", true}, {"v3.1", "3.1-test.1", true},
+		{"v3.0.0", "3.0", false}, {"v3.1.0", "3.1", false}, {"v3.0.1", "3.1", false},
 		{"v3.0.1", "3.0.0", true}, {"v3.10.0", "3.9.9", true}, {"v3.0.1", "3.0.1-test.1", true},
 		{"v3.0.0", "3.0.1-test.1", false}, {"v3.0.1", "3.0.1", false}, {"v2.9.9", "3.0.0", false},
 		{"v3.0.2-preview.1", "3.0.1", false}, {"https://other.example", "3.0.0", false}, {"v3.0.1", "unknown", false},
@@ -19,6 +21,17 @@ func TestReleaseVersionComparison(t *testing.T) {
 		if Newer(v.release, v.current) != v.newer {
 			t.Fatalf("%s vs %s", v.release, v.current)
 		}
+	}
+}
+
+func TestTwoPartReleaseTags(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Write([]byte(`{"tag_name":"v3.2","draft":false,"prerelease":false}`))
+	}))
+	defer srv.Close()
+	release, newer, err := Check(context.Background(), srv.Client(), srv.URL, "3.1")
+	if err != nil || !newer || release.URL() != Repository+"/releases/tag/v3.2" {
+		t.Fatalf("two-part version failed: %+v %v", release, err)
 	}
 }
 
