@@ -15,6 +15,7 @@ func main() {
 		automix.RunHelper()
 	}
 	if err := app.Run(); err != nil {
+		reportStartupError(err)
 		log.Fatal(err)
 	}
 }

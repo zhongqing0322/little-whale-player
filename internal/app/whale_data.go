@@ -29,7 +29,7 @@ func prepareWhaleData() error {
 	profiles := filepath.Join(candidateData, "曲库")
 	name, err := resolveWhaleProfile(profiles, filepath.Join(candidateData, "active-profile.txt"))
 	if err != nil {
-		return err
+		return fmt.Errorf("读取资料目录 %s: %w", candidateData, err)
 	}
 	candidateProfile = filepath.Join(profiles, name)
 	if err := os.MkdirAll(filepath.Join(candidateProfile, "Profile", "Library"), 0700); err != nil {

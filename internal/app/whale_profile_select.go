@@ -10,17 +10,56 @@ import (
 	"time"
 )
 
+func whaleProfileCensus() (bool, error) {
+	for _, arg := range os.Args[1:] {
+		if !strings.HasPrefix(arg, "--whale-profile-census=") {
+			continue
+		}
+		config, err := os.UserConfigDir()
+		if err != nil {
+			return true, err
+		}
+		root := filepath.Join(config, "DeepSeek", "小鲸鱼播放器")
+		pointer, _ := os.ReadFile(filepath.Join(root, "active-profile.txt"))
+		entries, err := os.ReadDir(filepath.Join(root, "曲库"))
+		if err != nil {
+			return true, err
+		}
+		profiles := []map[string]any{}
+		for _, entry := range entries {
+			if !entry.IsDir() {
+				continue
+			}
+			base := filepath.Join(root, "曲库", entry.Name())
+			summary, e := whaleDataSummary(base)
+			stats := whale.LoadStats(base).Summary(whale.Range{Source: "all"}, time.Now())
+			profiles = append(profiles, map[string]any{"name": entry.Name(), "summary": summary, "hours": stats.TotalMS / 3600000, "error": fmt.Sprint(e)})
+		}
+		data, err := json.MarshalIndent(map[string]any{"root": root, "pointer": string(pointer), "profiles": profiles}, "", "  ")
+		if err == nil {
+			err = os.WriteFile(strings.TrimPrefix(arg, "--whale-profile-census="), data, 0600)
+		}
+		return true, err
+	}
+	return false, nil
+}
+
 func resolveWhaleProfile(profiles, pointer string) (string, error) {
 	raw, err := os.ReadFile(pointer)
 	if err != nil && !os.IsNotExist(err) {
 		return "", err
 	}
 	name := strings.TrimSpace(strings.TrimPrefix(string(raw), "\ufeff"))
+	var rejected error
 	valid := func(n string) bool {
 		if !filepath.IsLocal(n) || filepath.Base(n) != n {
+			rejected = fmt.Errorf("invalid profile name %q", n)
 			return false
 		}
 		i, e := os.Stat(filepath.Join(profiles, n, "Profile", "Library"))
+		if e != nil {
+			rejected = e
+		}
 		return e == nil && i.IsDir()
 	}
 	if name != "" && valid(name) {
@@ -43,7 +82,7 @@ func resolveWhaleProfile(profiles, pointer string) (string, error) {
 		return "", fmt.Errorf("存在多份资料，但资料指向无效。为避免打开错误曲库，已停止启动")
 	}
 	if name != "" {
-		return "", fmt.Errorf("指定的资料不存在，已停止启动，未创建空白曲库")
+		return "", fmt.Errorf("指定的资料 %q 不可读取，已停止启动，未创建空白曲库: %v", name, rejected)
 	}
 	return "正式资料", nil
 }

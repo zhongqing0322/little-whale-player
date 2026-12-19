@@ -513,7 +513,12 @@ func (a *app) showMain() {
 }
 
 // Run runs the app until it quits.
-func Run() error {
+func Run() (runErr error) {
+	startupTrace("begin", nil)
+	defer func() { startupTrace("exit", runErr) }()
+	if done, err := whaleProfileCensus(); done {
+		return err
+	}
 	fetchPlaylistProgress = netease.PlaylistDetailProgress
 	if err := prepareIsolatedProfile(); err != nil {
 		return err
@@ -524,6 +529,7 @@ func Run() error {
 	if done, err := whaleProfileDiagnostic(); done {
 		return err
 	}
+	startupTrace("profile-ready", nil)
 	a := &app{
 		playlists:  map[int64]*netease.Playlist{},
 		loadingPl:  map[int64]bool{},
@@ -547,8 +553,10 @@ func Run() error {
 		return err
 	}
 	if !owner {
+		startupTrace("secondary-instance", nil)
 		return nil
 	}
+	startupTrace("instance-owner", nil)
 	mygo.App.OnSecondInstance(func(args []string, _ string) {
 		// Started out of sight (the MCP server, in the background): the
 		// window stays where it is.
@@ -561,6 +569,7 @@ func Run() error {
 	startCrashLog()
 	mygo.App.SetLanguages(appLanguage)
 	mygo.App.WhenReady(func() {
+		startupTrace("ui-ready", nil)
 		a.settings = loadSettings()
 		if isolatedProfile {
 			a.settings.GlobalKeys = false
