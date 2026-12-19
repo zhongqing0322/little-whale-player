@@ -70,6 +70,7 @@ type route struct {
 // app is the state both windows show. Everything in it is read and changed
 // on the main thread: by the views, and by goroutines through post.
 type app struct {
+	reopenPending bool
 	// to follow (scrobble.go); zero when none.
 	cloudListening        cloudListening
 	cloudListeningQueue   chan func(context.Context)
@@ -541,7 +542,11 @@ func Run() error {
 	// One Cloudy at a time: launched again, it shows the window of the one
 	// running, from the tray too, and goes. An update starts the new
 	// version after the old one let go of the lock.
-	if !mygo.App.RequestSingleInstanceLock() {
+	owner, err := a.claimPlayerInstance()
+	if err != nil {
+		return err
+	}
+	if !owner {
 		return nil
 	}
 	mygo.App.OnSecondInstance(func(args []string, _ string) {
@@ -662,6 +667,10 @@ func Run() error {
 			// Started at login, as the listener asked: to the tray.
 			Hidden: startHidden,
 		})
+		if a.reopenPending {
+			a.reopenPending = false
+			a.showMain()
+		}
 		a.setMenu()
 		// 曲库在窗口存在后读，结果才送得回界面。
 		a.loadWhale(false)

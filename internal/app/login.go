@@ -40,5 +40,11 @@ func (a *app) setOpenAtLogin(on bool) {
 // started by the system at login, as the listener asked, with the tray
 // icon to bring it back.
 func (a *app) startsHidden() bool {
+	if hasArg(os.Args, "--hidden") {
+		return true
+	}
+	if hasArg(os.Args, "--show") {
+		return false
+	}
 	return a.settings.StartHidden && mygo.App.WasOpenedAtLogin() || hasArg(os.Args, "--hidden")
 }

@@ -25,17 +25,20 @@ const openedTogether = 400 * time.Millisecond
 // the app runs, it hears those it was launched with too.
 func (a *app) listenForOpenedFiles() {
 	a.opened = &openedFiles{}
-	mygo.App.OnOpenFile(func(path string) {
-		o := a.opened
-		o.mu.Lock()
-		defer o.mu.Unlock()
-		o.paths = append(o.paths, path)
-		if o.timer == nil {
-			o.timer = time.AfterFunc(openedTogether, a.playOpenedFiles)
-		} else {
-			o.timer.Reset(openedTogether)
-		}
-	})
+	mygo.App.OnOpenFile(a.noteOpenedFile)
+}
+
+func (a *app) noteOpenedFile(path string) {
+
+	o := a.opened
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	o.paths = append(o.paths, path)
+	if o.timer == nil {
+		o.timer = time.AfterFunc(openedTogether, a.playOpenedFiles)
+	} else {
+		o.timer.Reset(openedTogether)
+	}
 }
 
 // playOpenedFiles plays the songs opened, once the window is there to.
