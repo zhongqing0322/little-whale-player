@@ -180,3 +180,19 @@ func TestPlaylistCountCacheFollowsReloadedStatistics(t *testing.T) {
 		t.Fatal("reloaded statistics still show an old cached count")
 	}
 }
+
+func TestBiliProgressExtendsOnlyTheUnchangedOriginalQueue(t *testing.T) {
+	a, b, c := netease.Track{ID: 1}, netease.Track{ID: 2}, netease.Track{ID: 3}
+	before, next := []netease.Track{a, b}, []netease.Track{a, b, c}
+	if more := biliQueueExtension(before, next, before); len(more) != 1 || more[0].ID != 3 {
+		t.Fatal("later pages did not join the original queue")
+	}
+	for _, queue := range [][]netease.Track{{b, a}, {a}, {a, b, c}} {
+		if len(biliQueueExtension(before, next, queue)) != 0 {
+			t.Fatal("user-edited queue was extended")
+		}
+	}
+	if len(biliQueueExtension(before, []netease.Track{b, a, c}, before)) != 0 {
+		t.Fatal("refreshed or sorted list changed the playback queue")
+	}
+}

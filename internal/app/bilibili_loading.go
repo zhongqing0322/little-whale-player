@@ -8,6 +8,7 @@ import (
 
 	"netease-music-mygo/internal/bilibili"
 	"netease-music-mygo/internal/netease"
+	"netease-music-mygo/internal/whale"
 )
 
 const biliFolderCacheAge = 5 * time.Minute
@@ -68,6 +69,13 @@ func (a *app) applyBiliFolderSnapshot(account, request uint64, id int64, snapsho
 	if l.folderCache == nil {
 		l.folderCache = make(map[int64]biliFolderSnapshot)
 	}
+	// If playback started from the still-loading list, extend that unchanged
+	// queue as pages arrive. Never replace playback or undo a listener's edits.
+	if a.pl != nil && l.tracksLoading && a.wh.playlistSource == whale.SourceBilibili && a.wh.playlistID == fmt.Sprint(id) {
+		if more := biliQueueExtension(l.tracks, snapshot.tracks, a.pl.Queue()); len(more) > 0 {
+			a.pl.AddToQueue(more)
+		}
+	}
 	l.folderCache[id] = snapshot
 	l.tracks, l.tracksLoaded, l.tracksLoading = snapshot.tracks, true, !snapshot.complete
 	l.folderTotal = max(snapshot.info.Count, len(snapshot.tracks))
@@ -81,6 +89,18 @@ func (a *app) applyBiliFolderSnapshot(account, request uint64, id int64, snapsho
 	}
 	a.setBiliFolderCover(id, l.openCover)
 	a.trimBiliFolderCache()
+}
+
+func biliQueueExtension(before, next, queue []netease.Track) []netease.Track {
+	if len(before) == 0 || len(queue) != len(before) || len(next) <= len(before) {
+		return nil
+	}
+	for i := range before {
+		if keyOfTrack(&before[i]) != keyOfTrack(&queue[i]) || keyOfTrack(&before[i]) != keyOfTrack(&next[i]) {
+			return nil
+		}
+	}
+	return next[len(before):]
 }
 
 func (a *app) trimBiliFolderCache() {
