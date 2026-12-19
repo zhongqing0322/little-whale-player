@@ -302,12 +302,22 @@ func (a *app) chooseWhaleCover(key string) {
 }
 
 func (a *app) whaleListCount(source, id string) string {
+	w := &a.wh
+	if w.playlistCounts == nil || w.playlistCountsStats != w.stats {
+		w.playlistCounts, w.playlistCountsStats = make(map[string]string), w.stats
+	}
+	key := source + ":" + id
+	if count, ok := w.playlistCounts[key]; ok {
+		return count
+	}
+	count := "0"
 	if a.wh.stats != nil {
 		if value, ok := a.wh.stats.PlaylistPlays(source, id); ok {
-			return whale.FormatPlays(value)
+			count = whale.FormatPlays(value)
 		}
 	}
-	return "0"
+	w.playlistCounts[key] = count
+	return count
 }
 
 func (a *app) whaleCustomCover(key, fallback string) string {

@@ -92,6 +92,7 @@ func (a *app) openBiliFavorites(tracks []netease.Track) {
 
 func (a *app) refreshBiliFavorites(id int64) {
 	l := &a.bili
+	delete(l.folderCache, id)
 	l.folderRequest++
 	l.loaded, l.loading, l.err = false, false, ""
 	a.loadBiliFolders()

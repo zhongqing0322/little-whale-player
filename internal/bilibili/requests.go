@@ -97,3 +97,17 @@ func (c *Client) invalidateFolderPages() {
 	c.cacheGeneration++
 	c.pageCache = nil
 }
+
+// InvalidateFolder is used only by an explicit refresh; it never clears the
+// service's cooldown or causes an automatic network retry.
+func (c *Client) InvalidateFolder(id int64) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.cacheGeneration++
+	prefix := fmt.Sprintf("%s:%d:", c.API, id)
+	for key := range c.pageCache {
+		if strings.HasPrefix(key, prefix) {
+			delete(c.pageCache, key)
+		}
+	}
+}

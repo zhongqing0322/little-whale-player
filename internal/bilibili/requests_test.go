@@ -145,3 +145,26 @@ func TestFolderPagesReusedAndInvalidatedAfterCloudAddition(t *testing.T) {
 		t.Fatal("cached account data survived logout")
 	}
 }
+
+func TestExplicitFolderRefreshKeepsOtherPagesAndCooldown(t *testing.T) {
+	c := New()
+	c.requestInterval = 0
+	calls := 0
+	c.HTTP.Transport = fakeTransport(func(r *http.Request) (*http.Response, error) {
+		calls++
+		return reply(r, 200, `{"code":0,"data":{}}`), nil
+	})
+	c.FolderResources(context.Background(), 11, 1)
+	c.FolderResources(context.Background(), 12, 1)
+	c.InvalidateFolder(11)
+	c.FolderResources(context.Background(), 12, 1)
+	c.FolderResources(context.Background(), 11, 1)
+	if calls != 3 {
+		t.Fatal("refresh discarded unrelated folder pages", calls)
+	}
+	c.limitRequests("120")
+	c.InvalidateFolder(11)
+	if !c.CoolingDown() {
+		t.Fatal("manual refresh cleared the service cooldown")
+	}
+}

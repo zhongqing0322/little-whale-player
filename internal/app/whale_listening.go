@@ -115,6 +115,7 @@ func (a *app) sampleWhaleListening() {
 	}
 	w.statsDirty = true
 	w.statsCache = nil
+	w.playlistCounts = nil
 }
 
 func whaleHeardBetween(previous, current whaleSample) time.Duration {

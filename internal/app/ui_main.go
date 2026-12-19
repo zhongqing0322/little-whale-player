@@ -407,6 +407,14 @@ func (a *app) show(r route) {
 	// The page left keeps its songs no longer: shownTracks shares the list
 	// the page cache holds, which may go before the next page lists one.
 	a.shownTracks = nil
+	if a.route.page == pageBiliFolder && r.page != pageBiliFolder && a.bili.readCancel != nil {
+		a.bili.readCancel()
+		a.bili.request++
+		a.bili.tracksLoading = false
+		if a.win != nil && a.bili.loaded && !a.bili.client.CoolingDown() {
+			a.loadBiliFolderCovers(a.bili.accountVersion, a.bili.folderRequest)
+		}
+	}
 	a.route = r
 	if r.isSongSearch() || r.page == pageQQ && r.query != "" {
 		a.query, a.searched = r.query, r

@@ -35,8 +35,10 @@ type whaleState struct {
 	root                                     string // the profile folder: Library and catalog.json
 	base                                     string // .deepseek-cover-player, where the counts live
 
-	lib   *whale.Library
-	stats *whale.Stats
+	lib                 *whale.Library
+	stats               *whale.Stats
+	playlistCounts      map[string]string
+	playlistCountsStats *whale.Stats
 
 	loaded  bool
 	loading bool
@@ -118,6 +120,7 @@ func (a *app) loadWhale(force bool) {
 		stats.SetDuration(whale.SourceLocal, song.ID, song.Duration)
 	}
 	w.lib, w.stats = lib, stats
+	w.playlistCounts = nil
 	w.loaded, w.err = true, ""
 	w.rev++
 	w.tracks, w.tracksWithFolders = nil, nil
