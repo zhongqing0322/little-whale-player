@@ -72,30 +72,25 @@ func whaleSourceLicense() (string, bool) {
 
 func (a *app) whaleDataSettings(k *settingsKit) {
 	k.group("资料", func() {
-		k.row("备份资料", "备份歌曲、歌单、统计和本机偏好", func() {
+		dataSettingsRow(k, "备份当前资料", "复制当前歌曲、歌单、统计和设置；不会切换资料或修改当前数据。", func() {
 			if k.button("data-backup", "保存备份…", nil, a.wh.dataBusy, false).Clicked() {
 				a.whaleDataJob("backup")
 			}
 		})
-		k.row("恢复资料", "在新目录核验备份，重启后启用恢复的资料", func() {
+		dataSettingsRow(k, "从备份恢复资料", "复制并核验所选备份，确认后重启改用它；不与当前歌单、统计合并，原资料保留。", func() {
 			if k.button("data-restore", "选择备份…", nil, a.wh.dataBusy, false).Clicked() {
 				a.whaleDataJob("restore")
 			}
 		})
-		k.row("迁移资料副本", "读取含有 Profile 的资料副本，重启后启用", func() {
+		dataSettingsRow(k, "从资料文件夹导入", "复制所选资料文件夹，核验并确认后重启改用它；不会自动合并当前数据。", func() {
 			if k.button("data-migrate", "选择资料副本…", nil, a.wh.dataBusy, false).Clicked() {
 				a.whaleDataJob("migrate")
 			}
 		})
 		if filepath.Base(candidateProfile) != "迁移副本" {
-			k.row("切回起始副本", "重启后使用验证版最初的资料", func() {
+			dataSettingsRow(k, "切回最初的旧副本", "改用最初保存的旧资料，不是最近备份；歌曲和统计可能更早或为空。需确认，切换前自动备份。", func() {
 				if k.button("data-reset-pointer", "切回…", nil, a.wh.dataBusy, false).Clicked() {
-					err := writeFileAtomic(filepath.Join(candidateData, "active-profile.txt"), []byte("迁移副本"), 0600)
-					if err == nil {
-						a.say("whale-data", "重启播放器后切回起始副本")
-					} else {
-						a.say("whale-data", err.Error())
-					}
+					a.prepareWhaleDataSwitch("迁移副本")
 				}
 			})
 		}
@@ -123,6 +118,7 @@ func (a *app) whaleDataJob(operation string) {
 	go func() {
 		dirs, err := mygo.Dialog.Open(mygo.OpenDialogOptions{Parent: win, Title: title, Directory: true, CreateDirectories: operation == "backup"})
 		message := ""
+		pendingName := ""
 		if err == nil && len(dirs) > 0 {
 			stamp := time.Now().Format("20060102-150405.000000")
 			if operation == "backup" {
@@ -139,15 +135,17 @@ func (a *app) whaleDataJob(operation string) {
 					report, err = whale.RestoreSnapshot(dirs[0], destination)
 				}
 				if err == nil {
-					err = writeFileAtomic(filepath.Join(root, "active-profile.txt"), []byte(name), 0600)
+					pendingName = name
 				}
-				message = fmt.Sprintf("已核验 %d 首歌曲，重启播放器后启用", report.Songs)
+				message = fmt.Sprintf("已核验 %d 首歌曲，请核对资料后确认是否切换", report.Songs)
 			}
 		}
 		a.post(func() {
 			a.wh.dataBusy = false
 			if err != nil {
 				a.say("whale-data", err.Error())
+			} else if pendingName != "" {
+				a.prepareWhaleDataSwitch(pendingName)
 			} else if message != "" {
 				a.say("whale-data", message)
 			}

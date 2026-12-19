@@ -160,6 +160,7 @@ func (a *app) view(c *ui.Context) {
 	a.globalGlassDialog(c)
 	a.automixDownloadDialog(c)
 	a.signOutDialog(c)
+	a.whaleDataSwitchDialog(c)
 	a.introDialog(c)
 	a.accentDialog(c)
 	a.updateDialog(c)

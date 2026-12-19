@@ -29,6 +29,7 @@ type whaleState struct {
 	statsDirty                               bool
 	playlistSource, playlistID, playlistName string
 	dataBusy                                 bool
+	dataSwitch                               whaleDataSwitch
 	removal                                  localMusicRemoval
 	editList                                 bool
 	editID, editName                         string
