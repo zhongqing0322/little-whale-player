@@ -40,6 +40,9 @@ func (a *app) songActionsNext(tr *netease.Track, pid int64, withNext bool) [][]m
 		if withNext {
 			groups = append([][]menuAction{a.nextActions(song)}, groups...)
 		}
+		if song.BiliBVID != "" {
+			groups = append(groups, []menuAction{{label: "添加到 B 站收藏夹…", icon: iconListPlus, do: func() { a.openBiliFavorites([]netease.Track{song}) }}})
+		}
 		return a.withCoverAction(groups, tr)
 	}
 	// A file put in the folder by hand is no NetEase song: only its file

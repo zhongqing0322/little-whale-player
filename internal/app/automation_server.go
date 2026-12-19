@@ -53,7 +53,7 @@ func prepareIsolatedProfile() error {
 	isolatedProfile = true
 	// Its own name, for its own single-instance lock beside the listener's
 	// Cloudy.
-	mygo.App.SetName("Cloudy MCP Test " + id)
+	mygo.App.SetName("Whale 测试版 " + id)
 	for name, sub := range map[mygo.PathName]string{
 		mygo.PathUserData: "app", mygo.PathCache: "cache", mygo.PathLogs: "logs",
 		mygo.PathDownloads: "downloads", mygo.PathMusic: "music", mygo.PathTemp: "temp",

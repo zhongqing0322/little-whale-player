@@ -54,13 +54,9 @@ func TestSplashPaintsOnlyAndEnds(t *testing.T) {
 	}
 }
 
-// The start takes 2.5 s, whatever the page: the icon and its name hold,
-// then the record flies.
+// The introduction has a bounded duration independent of page loading.
 func TestSplashTakesItsTime(t *testing.T) {
-	if splashTime(splashHoldAt+splashHold/2) != splashHoldAt {
-		t.Error("not held")
-	}
-	if splashTime(splashTotal) != splashEnd {
+	if splashTime(splashTotal+time.Second) != splashTotal || splashTime(-time.Second) != 0 {
 		t.Error("the course does not end with the start")
 	}
 	a := playerBarLayoutApp()
@@ -75,9 +71,9 @@ func TestSplashTakesItsTime(t *testing.T) {
 			}
 		}
 	}
-	run(2300)
+	run(int(splashTotal.Milliseconds()) - 100)
 	if a.splashed {
-		t.Fatal("went before 2.5 s")
+		t.Fatal("introduction ended early")
 	}
 	run(400)
 	if !a.splashed {

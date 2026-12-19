@@ -359,7 +359,7 @@ func (a *app) togetherJoin(text string) {
 			a.together.busy = ""
 			switch {
 			case errors.Is(err, netease.ErrTogetherMulti):
-				a.say("together", "这是多人房间的链接，Cloudy 只能加入两个人的一起听")
+				a.say("together", "这是多人房间的链接，Whale 只能加入两个人的一起听")
 			case err != nil && room.ID == "":
 				a.say("together", "加入失败：链接可能已经过期，请对方重新发一次")
 			default:

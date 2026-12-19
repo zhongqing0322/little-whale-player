@@ -45,6 +45,7 @@ type Session struct {
 	Cookies []*http.Cookie `json:"cookies"`
 	Name    string         `json:"name"`
 	UID     int64          `json:"uid"`
+	Face    string         `json:"face,omitempty"`
 }
 
 func (c *Client) Restore(s Session) {
@@ -92,6 +93,14 @@ func (e *APIError) Error() string {
 	switch e.Code {
 	case -101:
 		return "B 站登录已失效，请重新扫码登录"
+	case -111:
+		return "B 站登录凭据需要刷新，请重新扫码登录"
+	case -403:
+		return "B 站未允许这次操作，请检查账号权限后重试"
+	case 11201:
+		return "这条稿件已经在收藏夹中"
+	case 11203:
+		return "B 站收藏夹已达到收藏上限"
 	case -412, -352:
 		return "B 站暂时限制了请求，请稍后重试"
 	case -404, 62002:
@@ -108,12 +117,16 @@ func (c *Client) get(ctx context.Context, base, route string, q url.Values, out 
 	if err != nil {
 		return errors.New("B 站请求地址无效")
 	}
+	return c.request(r, out)
+}
+
+func (c *Client) request(r *http.Request, out any) error {
 	r.Header.Set("User-Agent", UserAgent)
 	r.Header.Set("Referer", Referer)
 	res, err := c.HTTP.Do(r)
 	if err != nil {
-		if ctx.Err() != nil {
-			return ctx.Err()
+		if r.Context().Err() != nil {
+			return r.Context().Err()
 		}
 		return errors.New("无法连接 B 站")
 	}
@@ -141,11 +154,13 @@ type Profile struct {
 	Name     string `json:"uname"`
 	UID      int64  `json:"mid"`
 	LoggedIn bool   `json:"isLogin"`
+	Face     string `json:"face"`
 }
 
 func (c *Client) Account(ctx context.Context) (Profile, error) {
 	var v Profile
 	err := c.get(ctx, c.API, "/x/web-interface/nav", nil, &v)
+	v.Face = imageURL(v.Face)
 	return v, err
 }
 
@@ -178,6 +193,7 @@ type Page struct {
 	Duration int64  `json:"duration"`
 }
 type Video struct {
+	ID       int64  `json:"aid"`
 	BVID     string `json:"bvid"`
 	Title    string `json:"title"`
 	Cover    string `json:"pic"`

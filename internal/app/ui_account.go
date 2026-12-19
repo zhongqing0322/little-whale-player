@@ -330,7 +330,7 @@ func (a *app) cookieLogin(c *ui.Context, panel ui.Element) {
 	if l.cookieErr != "" {
 		ui.Text(c, l.cookieErr).FontSize(12).TextColor(dangerColor).LineHeight(1.4).Margin(4, 0, 0, 0)
 	}
-	ui.Text(c, "Cookie 等同于账号密码，不要发给任何人。Cloudy 只把它存在本机的系统凭据里").
+	ui.Text(c, "Cookie 等同于账号密码，不要发给任何人。Whale 只把它存在本机的系统凭据里").
 		FontSize(11.5).TextColor(p.faint).LineHeight(1.45).Margin(8, 0, 0, 0)
 	ui.Row(c).Gap(10).AlignItems(ui.Center).Margin(16, 0, 0, 0).Children(func() {
 		if textLink(c.Key("to-qr"), "返回扫码登录", p.muted).Clicked() {
@@ -557,7 +557,7 @@ func (a *app) myPlaylists(c *ui.Context, title string, lists []netease.Playlist,
 	}
 }
 
-func (a *app) sidebarPlaylistHeader(c *ui.Context, title string, collapsed *bool, create func()) {
+func (a *app) sidebarPlaylistHeader(c *ui.Context, title string, collapsed *bool, create func(), createLabels ...string) {
 	p := a.pal
 	ui.Row(c.Key(title)).AlignItems(ui.Center).Margin(18, 0, 6, 0).Children(func() {
 		b := ui.ButtonBase(c.Key("toggle")).Grow(1).Height(28).PaddingX(10).Gap(6).Radius(8).
@@ -578,7 +578,11 @@ func (a *app) sidebarPlaylistHeader(c *ui.Context, title string, collapsed *bool
 			}
 			ui.Icon(c, iconDown).Size(12, 12).TextColor(p.faint).Rotate(b.AnimateTo("turn", turn, motionFast))
 		})
-		if create != nil && iconButton(c.Key("new"), iconPlus, 13, p.faint, "新建歌单").Size(26, 26).Radius(8).Clicked() {
+		createLabel := "新建歌单"
+		if len(createLabels) > 0 {
+			createLabel = createLabels[0]
+		}
+		if create != nil && iconButton(c.Key("new"), iconPlus, 13, p.faint, createLabel).Size(26, 26).Radius(8).Clicked() {
 			create()
 		}
 	})

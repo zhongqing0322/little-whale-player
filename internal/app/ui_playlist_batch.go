@@ -474,7 +474,7 @@ func (a *app) songsBar(c *ui.Context, tracks []netease.Track, liked bool, foregr
 		qq := a.route.page == pageQQ || a.route.page == pageQQPlaylist || a.route.page == pageDaily && (a.route.text == dailyQQSource || a.route.text == qqRadarSource)
 		localList := a.route.page == pageWhalePlaylist
 		local := localList || a.route.page == pageWhaleLibrary || a.route.page == pageWhaleFavorites || a.route.page == pageWhaleRecent || a.route.page == pageLocal
-		external := a.route.page == pageBiliFolder
+		external := a.route.page == pageBiliFolder || a.route.page == pageBilibili
 		var buttons []ui.Element
 		var download, like, toList ui.Element
 		if !qq && !local && !external {
@@ -492,6 +492,11 @@ func (a *app) songsBar(c *ui.Context, tracks []netease.Track, liked bool, foregr
 		if !qq && !external {
 			toList = pillButton(c.Key("batch-playlist"), iconPlus, "加入歌单", pal.hover.Over(pal.bg), pal.text)
 			buttons = append(buttons, toList)
+		}
+		var toBili ui.Element
+		if external {
+			toBili = pillButton(c.Key("batch-bili-favorite"), iconListPlus, "添加到收藏夹", pal.hover.Over(pal.bg), pal.text)
+			buttons = append(buttons, toBili)
 		}
 		// The drive's songs can leave it (#75), after a dialog that asks.
 		var cloudDel ui.Element
@@ -520,6 +525,8 @@ func (a *app) songsBar(c *ui.Context, tracks []netease.Track, liked bool, foregr
 			return chosen
 		}
 		switch {
+		case external && toBili.Clicked() && chosenN > 0:
+			a.openBiliFavorites(take())
 		case !qq && !local && !external && download.Clicked():
 			// The choice stays until the dialog says which of the songs
 			// are downloaded already and the listener confirms (#86).

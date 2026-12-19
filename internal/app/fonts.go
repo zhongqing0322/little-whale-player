@@ -104,9 +104,9 @@ type fontLang struct {
 // font is the app's or the lyrics' as a whole, then Latin letters and
 // digits, then Japanese, kana and the Han characters of a line with kana.
 var fontLangs = []fontLang{
-	{"中文", "云音乐 Cloudy 0123"},
-	{"英文", "Cloudy Music 0123"},
-	{"日文", "きみの歌 Cloudy"},
+	{"中文", "Whale 音乐 0123"},
+	{"英文", "Whale Music 0123"},
+	{"日文", "きみの歌 Whale"},
 }
 
 const (

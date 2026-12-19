@@ -11,7 +11,7 @@ import (
 )
 
 // 听歌周报: the listener's weeks, Sunday to Saturday by NetEase's (Beijing's)
-// clock, from the ledger Cloudy keeps (listen_log.go) and NetEase's figures
+// clock, from the ledger Whale keeps (listen_log.go) and NetEase's figures
 // of how long (listen_netease.go): this week, the weeks before it, and all
 // of it. The calendar has a page of the week, which opens it.
 
@@ -427,7 +427,7 @@ func (a *app) thisWeekPage(c *ui.Context, now time.Time) {
 		a.weekTime(c, r, &days, &lastDays, today)
 		a.weekRanks(c, r, tracks)
 		a.weekFacts(c, r, now)
-		a.weekNote(c, "按北京时间算一周（周日到周六）。这周在 Cloudy 听的歌都计入了网易云时，时长和每天的分钟数用网易云「听歌足迹」的数字，几分钟后更新；否则按 Cloudy 记下的算。歌曲、歌手、专辑按逐次播放记录，手机等其他设备从网易云补记，满 30 秒才算。")
+		a.weekNote(c, "按北京时间算一周（周日到周六）。这周在 Whale 听的歌都计入了网易云时，时长和每天的分钟数用网易云「听歌足迹」的数字，几分钟后更新；否则按 Whale 记下的算。歌曲、歌手、专辑按逐次播放记录，手机等其他设备从网易云补记，满 30 秒才算。")
 		a.weekSection(c, "这周听过的歌", fmt.Sprintf("共 %d 首 · 按播放次数", len(r.songs)))
 	}
 	a.toolRows(c, tracks, true, header)
@@ -856,7 +856,7 @@ func (a *app) weekNameRow(c *ui.Context, n *nameStat, open func()) {
 }
 
 // weekFacts are the small things of the week: the latest play at night,
-// the song played most in one day, where Cloudy's plays came from, and the
+// the song played most in one day, where Whale's plays came from, and the
 // days in a row.
 func (a *app) weekFacts(c *ui.Context, r *weekReport, now time.Time) {
 	p := a.pal
@@ -903,7 +903,7 @@ func (a *app) weekFacts(c *ui.Context, r *weekReport, now time.Time) {
 						weekLegend(c, p.text.Alpha(0.12), fmt.Sprintf("其他 %d%%", rest*100/total), p.text)
 					}
 				})
-				ui.Text(c, "只算在 Cloudy 里听的").FontSize(11.5).TextColor(p.muted)
+				ui.Text(c, "只算在 Whale 里听的").FontSize(11.5).TextColor(p.muted)
 			})
 		}
 		if streak >= 2 {
@@ -924,7 +924,7 @@ func (a *app) weekFact(c *ui.Context, key string, icon *ui.SVG, label, value, no
 }
 
 // allListenPage is all of the listener's listening: NetEase's total and
-// all-time ranking, and what Cloudy kept.
+// all-time ranking, and what Whale kept.
 func (a *app) allListenPage(c *ui.Context, now time.Time) {
 	l := a.ledger()
 	a.loadAllListening()
@@ -935,11 +935,11 @@ func (a *app) allListenPage(c *ui.Context, now time.Time) {
 	a.knownPrivileges(tracks)
 	days := listenDays(l.plays)
 	a.toolRows(c, tracks, true, func(c *ui.Context) {
-		a.weekHead(c, "全部听歌记录", "网易云账号的数据 + Cloudy 自己记下的")
+		a.weekHead(c, "全部听歌记录", "网易云账号的数据 + Whale 自己记下的")
 		a.allFigures(c, l, days, now)
 		a.allCalendar(c, days, l.since, now)
 		a.allRanks(c, l, tracks)
-		a.weekNote(c, "「累计听过」和「历史最常听」来自网易云账号，含手机上听的；在 Cloudy 里听的，打开「计入网易云听歌记录」后才算进去。时长、天数和日历是 Cloudy 自己记下的。")
+		a.weekNote(c, "「累计听过」和「历史最常听」来自网易云账号，含手机上听的；在 Whale 里听的，打开「计入网易云听歌记录」后才算进去。时长、天数和日历是 Whale 自己记下的。")
 		if len(tracks) > 0 {
 			a.weekSection(c, "历史最常听的歌", fmt.Sprintf("网易云「所有时间」排行 · %d 首", len(tracks)))
 		}
@@ -991,7 +991,7 @@ func (a *app) allFigures(c *ui.Context, l *listenState, days map[int64]int, now 
 		})
 		ui.Grid(c.Key("mine")).Columns(2).GapX(14).GapY(14).Children(func() {
 			since := time.UnixMilli(l.since).In(beijing)
-			a.weekTile(c, "secs", "Cloudy 记下的时长", weekLength(secs), fmt.Sprintf("逐次记录起算日 %d.%02d.%02d", since.Year(), since.Month(), since.Day()), nil)
+			a.weekTile(c, "secs", "Whale 记下的时长", weekLength(secs), fmt.Sprintf("逐次记录起算日 %d.%02d.%02d", since.Year(), since.Month(), since.Day()), nil)
 			a.weekTile(c, "count", "播放次数", groupDigits(len(l.plays))+" 次", groupDigits(len(songs))+" 首不同的歌", nil)
 			a.weekTile(c, "days", "听歌的天数", fmt.Sprintf("%d / %d 天", len(days), span), fmt.Sprintf("最长连续 %d 天", longestStreak(days)), nil)
 			if bestSecs > 0 {

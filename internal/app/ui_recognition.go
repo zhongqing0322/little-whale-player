@@ -147,7 +147,7 @@ func (a *app) songRecognized(source recognition.Source, results []recognition.Re
 	if source == recognition.System && t != nil && a.pl.Playing() {
 		for _, r := range results {
 			if r.Track.ID == t.ID {
-				s.note = "这就是 Cloudy 正在播放的歌。"
+				s.note = "这就是 Whale 正在播放的歌。"
 			}
 		}
 	}

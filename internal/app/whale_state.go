@@ -99,7 +99,7 @@ func (a *app) loadWhale(force bool) {
 	}
 	base := a.whaleBase()
 	if base == "" {
-		w.loaded, w.err = true, "找不到小鲸鱼播放器的资料目录"
+		w.loaded, w.err = true, "找不到 Whale 的资料目录"
 		return
 	}
 	lib, err := whale.Load(base)

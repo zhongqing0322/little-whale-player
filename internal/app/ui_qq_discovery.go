@@ -281,7 +281,7 @@ func (a *app) qqWeekHome(c *ui.Context, d *qqDiscovery) {
 	}
 	a.dailyStatus(c, dailyMessage{
 		title: "QQ 音乐收听周报",
-		text: fmt.Sprintf("小鲸鱼近 7 天记录 · %s · %d 首歌曲 · %d 个收听日",
+		text: fmt.Sprintf("Whale 近 7 天记录 · %s · %d 首歌曲 · %d 个收听日",
 			whaleDuration(d.week.TotalMS), d.week.TrackCount, d.week.ListenedDays),
 		button: "查看统计",
 		action: func() {

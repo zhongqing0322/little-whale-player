@@ -798,11 +798,12 @@ func (a *app) settingsAccountPage(k *settingsKit) {
 		}
 		a.musicAccountRow(k, "netease", "网易云音乐", nickname, avatar, iconNote, a.openLogin, a.askSignOut)
 		a.musicAccountRow(k, "qq", "QQ 音乐", qqName, a.qq.avatar, iconHeadset, a.openQQLogin, a.askQQSignOut)
-		a.musicAccountRow(k, "bilibili", "B 站", a.bili.profile.Name, "", iconHeadset, a.openBiliLogin, a.signOutBili)
+		a.loadBiliFolders()
+		a.musicAccountRow(k, "bilibili", "B 站", a.bili.profile.Name, a.bili.profile.Face, iconHeadset, a.openBiliLogin, a.signOutBili)
 	})
 	k.group("听歌时长同步", func() {
 		a.scrobbleRow(k)
-		k.rowOf(settingRow{label: "QQ 音乐", desc: "听歌时长保存在小鲸鱼统计中", badge: "暂不支持上报"}, func() {})
+		k.rowOf(settingRow{label: "QQ 音乐", desc: "听歌时长保存在 Whale 统计中", badge: "暂不支持上报"}, func() {})
 	})
 	a.whaleDataSettings(k)
 }
@@ -1143,12 +1144,12 @@ func (a *app) settingsStoragePage(k *settingsKit) {
 				on := openWithRegistered()
 				a.openWithOn = &on
 			}
-			k.row("用小鲸鱼播放器打开音乐文件", "加入 MP3、FLAC 的「打开方式」；要设为默认播放器，请在系统的默认应用设置里选择小鲸鱼播放器", func() {
+			k.row("用 Whale 打开音乐文件", "加入 MP3、FLAC 的「打开方式」；要设为默认播放器，请在系统的默认应用设置里选择 Whale", func() {
 				value, first := "未加入", "加入打开方式"
 				if *a.openWithOn {
 					value, first = "已加入", "从打开方式移除"
 				}
-				k.menu("open-with", "用小鲸鱼播放器打开音乐文件", value, []string{first, "系统默认应用设置"}, func(i int) {
+				k.menu("open-with", "用 Whale 打开音乐文件", value, []string{first, "系统默认应用设置"}, func(i int) {
 					switch {
 					case i == 1:
 						mygo.Shell.OpenExternal("ms-settings:defaultapps")
@@ -1157,13 +1158,13 @@ func (a *app) settingsStoragePage(k *settingsKit) {
 						if err := unregisterOpenWith(); err != nil {
 							a.toast = "移除失败：" + err.Error()
 						} else {
-							a.toast = "已移除；如果 Cloudy 是默认播放器，请在系统的默认应用设置里换一个"
+							a.toast = "已移除；如果 Whale 是默认播放器，请在系统的默认应用设置里换一个"
 						}
 					default:
 						if err := registerOpenWith(); err != nil {
 							a.toast = "添加失败：" + err.Error()
 						} else {
-							a.toast = "已添加：在音乐文件上右键「打开方式」就能选择小鲸鱼播放器"
+							a.toast = "已添加：在音乐文件上右键「打开方式」就能选择 Whale"
 						}
 					}
 					on := openWithRegistered()
@@ -1330,7 +1331,7 @@ func (a *app) settingsSystemPage(k *settingsKit) {
 	})
 	k.group("启动", func() {
 		login := a.openAtLogin()
-		k.row("开机时启动", onSystem("登录", "后自动打开小鲸鱼播放器"), func() {
+		k.row("开机时启动", onSystem("登录", "后自动打开 Whale"), func() {
 			on := login
 			if settingSwitch(k.c.Key("open-at-login"), &on).Label("开机时启动").Changed() {
 				a.setOpenAtLogin(on)
@@ -1400,21 +1401,16 @@ func (a *app) settingsSystemPage(k *settingsKit) {
 
 func (a *app) settingsAboutPage(k *settingsKit) {
 	k.group("软件信息", func() {
-		k.block("小鲸鱼播放器 版本 原生版 "+mygo.App.Version(), func() { a.aboutCard(k) })
+		k.block("Whale 版本 "+mygo.App.Version(), func() { a.aboutCard(k) })
 	})
-	k.group("开源许可", func() {
-		k.row("Cloudy", "小鲸鱼播放器的原生版基于 Cloudy，遵循 AGPL-3.0 许可", func() {
-			if k.button("cloudy-origin", "查看上游项目", iconExternal, false, false).Clicked() {
+	k.group("项目", func() {
+		k.row("GitHub", "查看项目、更新记录与开源说明", func() {
+			if k.button("whale-github", "打开 GitHub", iconExternal, false, false).Clicked() {
 				openLink(appSource)
 			}
 		})
-		k.row("本版源码与许可", "本地源码目录包含本版本的代码和许可文件", func() {
-			path, ok := whaleSourceLicense()
-			if k.button("whale-source", "打开源码目录", iconFolder, !ok, false).Clicked() {
-				mygo.Shell.ShowItemInFolder(path)
-			}
-		})
 	})
+	a.whaleUpdateSettings(k)
 }
 
 // settingSlider is a slider of a setting, from 0 to 1, with how far it is

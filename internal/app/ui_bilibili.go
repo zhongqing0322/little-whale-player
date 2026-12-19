@@ -28,6 +28,8 @@ type biliMusicState struct {
 	loaded, loading         bool
 	err                     string
 	accountVersion          uint64
+	folderRequest           uint64
+	favorite                biliFavoriteState
 	query                   string
 	search                  []netease.Track
 	searching, searchLoaded bool
@@ -41,6 +43,7 @@ type biliMusicState struct {
 	trackErr                string
 	request                 uint64
 	readCancel              context.CancelFunc
+	coverCancel             context.CancelFunc
 	login                   biliLoginState
 }
 type biliLoginState struct {
@@ -116,12 +119,13 @@ func (a *app) initBili() {
 	l.client = bilibili.Default
 	if session, err := readBiliCredential(); err == nil && session.UID > 0 && len(session.Cookies) > 0 {
 		l.client.Restore(session)
-		l.profile = bilibili.Profile{Name: session.Name, UID: session.UID, LoggedIn: true}
+		l.profile = bilibili.Profile{Name: session.Name, UID: session.UID, Face: session.Face, LoggedIn: true}
 	}
 }
 func (a *app) saveBiliSession() {
 	s := a.bili.client.Session()
 	s.Name, s.UID = a.bili.profile.Name, a.bili.profile.UID
+	s.Face = a.bili.profile.Face
 	if err := saveBiliCredential(s); err != nil {
 		a.say("bili-save", "登录成功，但 B 站登录状态未能保存")
 	}
@@ -276,6 +280,9 @@ func (a *app) signOutBili() {
 	if l.readCancel != nil {
 		l.readCancel()
 	}
+	if l.coverCancel != nil {
+		l.coverCancel()
+	}
 	l.login.gen++
 	l.login.open = false
 	l.request++
@@ -283,6 +290,7 @@ func (a *app) signOutBili() {
 	l.searchVersion++
 	l.client.Logout()
 	l.profile = bilibili.Profile{}
+	l.favorite = biliFavoriteState{}
 	l.folders = nil
 	l.loaded, l.loading = false, false
 	l.err = ""
@@ -294,12 +302,19 @@ func (a *app) signOutBili() {
 	a.say("bili-logout", "已退出 B 站账号")
 }
 func (a *app) loadBiliFolders() {
+	// A first frame can be built before NewWindow returns. Do not start a
+	// request whose completion would be dropped by post without a window.
+	if a.win == nil {
+		return
+	}
 	a.initBili()
 	l := &a.bili
 	if !l.profile.LoggedIn || l.loaded || l.loading || l.err != "" {
 		return
 	}
 	l.loading = true
+	l.folderRequest++
+	request := l.folderRequest
 	version := l.accountVersion
 	client := l.client
 	go func() {
@@ -313,10 +328,14 @@ func (a *app) loadBiliFolders() {
 			err = errors.New("B 站登录已失效，请重新扫码登录")
 		}
 		a.post(func() {
-			if version != l.accountVersion {
+			if version != l.accountVersion || request != l.folderRequest {
 				return
 			}
 			l.loading = false
+			if profile.LoggedIn {
+				l.profile = profile
+				a.saveBiliSession()
+			}
 			if err != nil {
 				l.err = err.Error()
 				var api *bilibili.APIError
@@ -329,7 +348,7 @@ func (a *app) loadBiliFolders() {
 			}
 			l.profile = profile
 			l.folders, l.loaded = folders, true
-			a.saveBiliSession()
+			a.loadBiliFolderCovers(version, request)
 		})
 	}()
 }
@@ -340,7 +359,7 @@ func (a *app) biliSidebar(c *ui.Context, title string) {
 		return
 	}
 	a.loadBiliFolders()
-	a.sidebarPlaylistHeader(c, title, &l.collapsed, nil)
+	a.sidebarPlaylistHeader(c, title, &l.collapsed, func() { a.newBiliFolder(nil) }, "新建收藏夹")
 	if l.collapsed {
 		return
 	}
@@ -451,6 +470,7 @@ func (a *app) loadBiliFolder(id int64) {
 			} else if len(tracks) > 0 {
 				l.openCover = tracks[0].Album.PicURL
 			}
+			a.setBiliFolderCover(id, l.openCover)
 		})
 	}()
 }

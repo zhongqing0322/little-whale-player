@@ -394,15 +394,16 @@ type app struct {
 	quitting              bool
 
 	settings     settings
-	settingsView settingsView    // the settings panel
-	shownLines   shownCache      // the lyrics shown, without credits if hidden
-	update       updateState     // the update pane, and the update it found
-	channel      channelAsk      // which channel updates come from, asked once
-	whatsNew     whatsNewState   // what the version updated to brought, said once
-	support      supportState    // the support page (支持 Cloudy), under 关于
-	cacheUsed    int64           // the bytes the song cache takes, -1 until measured
-	otherUsed    int64           // and the pictures' (art_disk.go)
-	updates      bool            // the update plugin is used (useUpdater)
+	settingsView settingsView  // the settings panel
+	shownLines   shownCache    // the lyrics shown, without credits if hidden
+	update       updateState   // the update pane, and the update it found
+	channel      channelAsk    // which channel updates come from, asked once
+	whatsNew     whatsNewState // what the version updated to brought, said once
+	support      supportState  // the support page (支持 Cloudy), under 关于
+	cacheUsed    int64         // the bytes the song cache takes, -1 until measured
+	otherUsed    int64         // and the pictures' (art_disk.go)
+	updates      bool          // the update plugin is used (useUpdater)
+	whaleUpdate  whaleUpdateState
 	fontList     []uiFont        // the fonts on offer here (fontChoices)
 	fontsLoaded  map[string]bool // the fonts of files registered, by id (loadFont)
 
@@ -551,7 +552,6 @@ func Run() error {
 	mygo.App.SetLanguages(appLanguage)
 	mygo.App.WhenReady(func() {
 		a.settings = loadSettings()
-		a.settings.UpdateChecks = false
 		if isolatedProfile {
 			a.settings.GlobalKeys = false
 			a.settings.UpdateChecks = false
@@ -709,6 +709,8 @@ func Run() error {
 		a.listenForDrops()
 		a.watchQuiet()
 		a.loadLibraryLater()
+		a.loadBiliFolders()
+		a.startWhaleUpdates()
 		a.scanDownloadsSoon()
 		a.applyTray()
 		a.applyDeskLyrics()
@@ -758,6 +760,9 @@ func Run() error {
 		}
 	}
 	mygo.App.OnBeforeQuit(func(*mygo.QuitEvent) {
+		if a.whaleUpdate.stop != nil {
+			a.whaleUpdate.stop()
+		}
 		a.stopAutomation()
 		a.closeSongRecognition()
 		a.closePrivateMessages()
@@ -769,6 +774,9 @@ func Run() error {
 	// without a quit: what was kept would be lost, the volume back at 80%
 	// at every start (a viewer, 1.3.2).
 	mygo.App.OnQuit(func() {
+		if a.whaleUpdate.stop != nil {
+			a.whaleUpdate.stop()
+		}
 		if !a.quitting {
 			a.closeSongRecognition()
 			a.closePrivateMessages()

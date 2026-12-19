@@ -137,9 +137,11 @@ type settings struct {
 	// UpdateChecks checks for new versions soon after launch and then once
 	// a day; UpdateInstall installs them without asking. UpdateChecked is
 	// when the app last asked for one, in Unix seconds.
-	UpdateChecks  bool  `json:"updateChecks"`
-	UpdateInstall bool  `json:"updateInstall"`
-	UpdateChecked int64 `json:"updateChecked,omitempty"`
+	UpdateChecks             bool  `json:"updateChecks"`
+	DisableWhaleUpdateChecks bool  `json:"disableWhaleUpdateChecks,omitempty"`
+	WhaleUpdateChecked       int64 `json:"whaleUpdateChecked,omitempty"`
+	UpdateInstall            bool  `json:"updateInstall"`
+	UpdateChecked            int64 `json:"updateChecked,omitempty"`
 	// UpdateSource is where updates download from: empty for GitHub and
 	// then its mirrors, "github" for GitHub alone, or the prefix of one of
 	// updateMirrors for that mirror alone.

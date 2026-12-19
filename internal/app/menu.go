@@ -18,7 +18,7 @@ func (a *app) setMenu() {
 	}
 	name := mygo.App.Name()
 	appMenu := []*mygo.MenuItem{
-		{Label: "关于小鲸鱼播放器", Click: run(func() {
+		{Label: "关于 Whale", Click: run(func() {
 			a.showMain()
 			a.openSettingsAt(settingsAbout)
 		})},
