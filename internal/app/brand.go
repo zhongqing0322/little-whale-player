@@ -85,7 +85,7 @@ func openLink(url string) {
 	}()
 }
 
-const splashTotal = 2200 * time.Millisecond
+const splashTotal = 1700 * time.Millisecond
 
 func (a *app) splash(c *ui.Context) {
 	if a.splashed {
@@ -116,124 +116,121 @@ func (a *app) splash(c *ui.Context) {
 }
 
 func splashTime(gone time.Duration) time.Duration { return min(max(gone, 0), splashTotal) }
-func splashCenter(r ui.Rect) (x, y float32)       { return r.X + r.W/2, r.Y + r.H/2 - 22 }
+func splashCenter(r ui.Rect) (x, y float32)       { return r.X + r.W/2, r.Y + r.H/2 }
 
-// Original Whale introduction: a sound wave folds into a swimming whale.
-type whaleIntroPoint struct{ x, y float32 }
-type whaleIntroCurve [4]whaleIntroPoint
+// Coordinates and timings of the approved Whale A artwork, before window scaling.
+type splashNote struct {
+	launch, duration, x, y, size, tilt float32
+	pair                               bool
+}
 
-var whaleIntroOutline = sync.OnceValue(func() []whaleIntroPoint {
-	curves := []whaleIntroCurve{
-		{{-91, -37}, {-94, -21}, {-88, -9}, {-71, -1}},
-		{{-71, -1}, {-87, 8}, {-95, 17}, {-96, 32}},
-		{{-96, 32}, {-74, 38}, {-60, 23}, {-53, 10}},
-		{{-53, 10}, {-28, 48}, {12, 53}, {48, 34}},
-		{{48, 34}, {68, 26}, {79, 12}, {84, -6}},
-		{{84, -6}, {86, -30}, {62, -51}, {28, -52}},
-		{{28, -52}, {-8, -54}, {-33, -31}, {-53, -12}},
-		{{-53, -12}, {-61, -25}, {-77, -37}, {-91, -37}},
-	}
-	var points []whaleIntroPoint
-	for _, curve := range curves {
-		for i := 0; i < 20; i++ {
-			points = append(points, whaleIntroBezier(curve, float32(i)/20))
-		}
-	}
-	return append(points, curves[len(curves)-1][3])
-})
+var splashNotes = [...]splashNote{
+	{850, 377, 503, -66, 1.02, -.13, true},
+	{881, 354, 372, 22, .79, -.29, false},
+	{914, 372, 612, -4, .89, .23, false},
+	{953, 335, 428, -77, .59, -.22, false},
+	{990, 308, 560, 51, .71, .12, true},
+	{1020, 308, 463, 51, .67, -.15, false},
+}
 
-func whaleIntroBezier(curve whaleIntroCurve, t float32) whaleIntroPoint {
-	a, b := 1-t, t
-	return whaleIntroPoint{
-		a*a*a*curve[0].x + 3*a*a*b*curve[1].x + 3*a*b*b*curve[2].x + b*b*b*curve[3].x,
-		a*a*a*curve[0].y + 3*a*a*b*curve[1].y + 3*a*b*b*curve[2].y + b*b*b*curve[3].y,
-	}
+func splashEase(t, from, to float32) float32 {
+	v := clamp01((t - from) / (to - from))
+	return v * v * (3 - 2*v)
 }
 
 func (a *app) drawSplash(p *ui.Painter, r ui.Rect, t float32, bg ui.Color, dark bool) {
-	span := func(from, to float32) float32 { return clamp01((t - from) / (to - from)) }
-	ease := func(v float32) float32 { return v * v * (3 - 2*v) }
-	reveal, morph := ease(span(0, 350)), ease(span(300, 1000))
-	alpha := 1 - ease(span(1750, 2200))
-	if alpha <= 0 {
+	fade := splashEase(t, 1450, 1700)
+	alpha := 1 - fade
+	if alpha <= 0 || r.W <= 0 || r.H <= 0 {
 		return
 	}
 	p.Fill(r, bg.Alpha(alpha), 0)
+	blue := ui.RGB(67, 102, 251)
+	if dark {
+		blue = ui.RGB(116, 155, 255)
+	}
+	ink := blue.Alpha(alpha)
 	cx, cy := splashCenter(r)
-	centerY := cy - 23 - 2*morph*float32(math.Sin(float64(t)*.003))
-	scale := min(float32(1.12), r.W/650)
-	glow := ui.Rect{X: cx - 68, Y: centerY - 44, W: 136, H: 88}
-	p.Shadow(glow, 40, 0, 0, 130, 35, a.pal.accent.Alpha(.09*alpha*morph))
-	points := whaleIntroOutline()
-	var outline ui.Path
-	limit := int(reveal * float32(len(points)-1))
-	for i := 0; i <= limit; i++ {
-		q := float32(i) / float32(len(points)-1)
-		target := points[i]
-		tail := clamp01((-target.x - 40) / 55)
-		target.y += 6 * tail * float32(math.Sin(float64(max(t-900, 0))*.009))
-		waveX := -110 + 220*q
-		waveY := 9 * float32(math.Sin(float64(q)*math.Pi)) * float32(math.Sin(float64(q)*math.Pi*5-float64(t)*.006))
-		at := whaleIntroPoint{
-			cx + scale*lerp(waveX, target.x, morph),
-			centerY + scale*lerp(waveY, target.y, morph),
+	scale := min(r.W/1120, r.H/1110, .54) * (1 - .045*fade)
+	stage := ui.Translation(-364, -238).Then(ui.Scaling(scale, scale)).Then(ui.Translation(cx, cy))
+	ease := func(start, end float32) float32 { return splashEase(t, start, end) }
+	lift := 9*ease(0, 705) - 29*ease(705, 865) + 24*ease(865, 1000) - 4*ease(1000, 1190)
+	angle := .03*ease(0, 698) - .135*ease(698, 866) + .119*ease(866, 1040) - .014*ease(1040, 1220)
+	p.Transform(stage, 0, 0, func() {
+		pose := ui.Rotation(angle * 180 / math.Pi).Then(ui.Translation(0, lift))
+		p.Transform(pose, 364, 267, func() {
+			drawWhaleLines(p, t, ink)
+		})
+		// The spout follows the head until each note separates.
+		sin, cos := math.Sincos(float64(angle))
+		ox := 364 + float32(126*cos+119*sin)
+		oy := 267 + lift + float32(126*sin-119*cos)
+		for _, note := range splashNotes {
+			note.draw(p, t, ox, oy, ink)
 		}
-		if i == 0 {
-			outline.MoveTo(at.x, at.y)
+	})
+	if name := ease(1050, 1410); name > 0 {
+		span := ui.Span{Text: "Whale", Size: 86 * scale, Weight: 800, Color: a.pal.text.Alpha(alpha * name)}
+		w, h := p.MeasureText(0, span)
+		p.RichText(cx-w/2, cy+(330-25*name)*scale-h/2, 0, span)
+	}
+}
+
+func drawWhaleLines(p *ui.Painter, t float32, ink ui.Color) {
+	stroke := func(path *ui.Path, start, end, width float32) {
+		if t <= start {
+			return
+		}
+		u := clamp01((t - start) / (end - start))
+		if u < 1 {
+			path.Trim(0, .65*u+.35*splashEase(t, start, end))
+		}
+		p.StrokePath(path, width, ink)
+	}
+	var back, belly, fin, smile ui.Path
+	back.MoveTo(142, 220).CubeTo(139, 195, 48, 209, 56, 111).
+		CubeTo(80, 143, 130, 108, 155, 171).CubeTo(177, 110, 231, 145, 251, 111).
+		CubeTo(261, 185, 194, 193, 181, 206).CubeTo(150, 237, 196, 285, 266, 272).
+		CubeTo(373, 253, 431, 127, 565, 141).CubeTo(632, 148, 677, 200, 672, 258).
+		CubeTo(665, 323, 577, 360, 469, 369)
+	stroke(&back, 0, 410, 12)
+	stroke(belly.MoveTo(142, 219).CubeTo(154, 312, 241, 384, 382, 374), 350, 489, 12)
+	stroke(fin.MoveTo(473, 298).CubeTo(385, 317, 391, 392, 332, 443).QuadTo(447, 478, 497, 297), 444, 591, 11)
+	stroke(smile.MoveTo(568, 267).QuadTo(612, 293, 672, 248), 552, 630, 10)
+	if radius := 8.8 * splashEase(t, 588, 652); radius > 0 {
+		var eye ui.Path
+		p.FillPath(eye.Circle(550, 248, radius), ink)
+	}
+}
+
+func (n splashNote) draw(p *ui.Painter, t, ox, oy float32, ink ui.Color) {
+	if t <= n.launch {
+		return
+	}
+	u := clamp01((t - n.launch) / n.duration)
+	v := 1 - float32(math.Pow(float64(1-u), 2.35))
+	arc := float32(math.Sin(math.Pi * float64(u)))
+	x, y := lerp(ox, n.x, v), lerp(oy, n.y, v)-28*arc
+	size := n.size * (splashEase(u, 0, 1/2.9) + .11*arc)
+	tilt := n.tilt*v + float32(math.Copysign(.24, float64(n.tilt))*math.Sin(2*math.Pi*float64(u)))
+	transform := ui.Scaling(size, size).Then(ui.Rotation(tilt * 180 / math.Pi)).Then(ui.Translation(x, y))
+	p.Transform(transform, 0, 0, func() {
+		head := func(x, y float32) {
+			m := ui.Scaling(1.4, 1).Then(ui.Rotation(-24)).Then(ui.Translation(x, y))
+			p.Transform(m, 0, 0, func() {
+				var dot ui.Path
+				p.FillPath(dot.Circle(0, 0, 10), ink)
+			})
+		}
+		var stem ui.Path
+		if n.pair {
+			head(-26, 27)
+			head(13, 17)
+			stem.MoveTo(-20, 26).LineTo(-20, -25).LineTo(26, -37).LineTo(26, 16).LineTo(19, 16).LineTo(19, -23).LineTo(-13, -15).LineTo(-13, 26)
 		} else {
-			outline.LineTo(at.x, at.y)
+			head(-9, 24)
+			stem.MoveTo(-3, 24).LineTo(-3, -38).CubeTo(2, -26, 35, -24, 19, 2).CubeTo(20, -10, 11, -11, 4, -15).LineTo(4, 24)
 		}
-	}
-	if morph > .95 {
-		p.FillPath(&outline, a.pal.accent.Alpha(.035*alpha))
-	}
-	p.StrokePath(&outline, 2.4, a.pal.accent.Alpha(alpha))
-	detail := ease(span(850, 1150)) * alpha
-	if detail > 0 {
-		p.Fill(ui.Rect{X: cx + 58*scale - 2.6, Y: centerY - 20*scale - 2.6, W: 5.2, H: 5.2}, a.pal.accent.Alpha(detail), 2.6)
-		curves := []whaleIntroCurve{
-			{{84, -6}, {60, 11}, {34, 20}, {14, 15}},
-			{{15, 21}, {8, 36}, {-2, 43}, {-12, 44}},
-			{{-12, 44}, {-10, 30}, {-7, 24}, {-2, 20}},
-		}
-		for _, curve := range curves {
-			var path ui.Path
-			path.MoveTo(cx+curve[0].x*scale, centerY+curve[0].y*scale).CubeTo(cx+curve[1].x*scale, centerY+curve[1].y*scale, cx+curve[2].x*scale, centerY+curve[2].y*scale, cx+curve[3].x*scale, centerY+curve[3].y*scale)
-			p.StrokePath(&path, 1.7, a.pal.accent.Alpha(detail*.75))
-		}
-	}
-	name := ease(span(900, 1250)) * alpha
-	if name > 0 {
-		const size = 34
-		width, _ := p.MeasureText(0, ui.Span{Text: "Whale", Size: size})
-		p.Text(cx-width/2, cy+56+10*(1-ease(span(900, 1250))), "Whale", size, a.pal.text.Alpha(name))
-	}
-	for i := 0; i < 3; i++ {
-		phase := span(1050+float32(i)*85, 1710+float32(i)*75)
-		if phase <= 0 || phase >= 1 {
-			continue
-		}
-		dx := -86 - float32(i)*9 - 20*phase
-		dy := -28 - 115*phase*(1-phase) + 144*phase*phase
-		radius := float32(2.5) - float32(i)*.3
-		p.Fill(ui.Rect{X: cx + dx*scale - radius, Y: centerY + dy*scale - radius, W: radius * 2, H: radius * 2}, a.pal.accent.Alpha(alpha*.65), radius)
-	}
-	ripple := ease(span(1560, 2110))
-	if ripple > 0 {
-		for layer := 0; layer < 2; layer++ {
-			rx := 14 + 85*ripple + float32(layer)*12
-			ry := 3 + 6*ripple + float32(layer)*2
-			var ring ui.Path
-			for step := 0; step <= 48; step++ {
-				angle := float64(step) * math.Pi / 24
-				x, y := cx-103+rx*float32(math.Cos(angle)), cy+112+ry*float32(math.Sin(angle))
-				if step == 0 {
-					ring.MoveTo(x, y)
-				} else {
-					ring.LineTo(x, y)
-				}
-			}
-			p.StrokePath(&ring, 1, a.pal.accent.Alpha(.24*(1-ripple*.7)*alpha))
-		}
-	}
+		p.FillPath(stem.Close(), ink)
+	})
 }

@@ -1,19 +1,25 @@
 # Whale
 
-Whale（原 Little Whale Player / 小鲸鱼播放器）是一款基于 Cloudy 二次开发的原生桌面音乐播放器，使用 Go 和 MyGo 构建。将本地音乐、网易云音乐、QQ 音乐和 B 站音频整合到同一个客户端。
+Whale（原 Little Whale Player / 小鲸鱼播放器）是一款基于 Cloudy 二次开发的原生桌面音乐播放器，使用 Go 和 MyGo 构建。将本地音乐、网易云音乐、QQ 音乐和 bilibili 音频整合到同一个客户端。
 
 ## 功能
 
 - 本地曲库支持添加文件夹并扫描子目录，也支持批量导入单曲。导入时逐首匹配同目录下的同名 LRC，歌曲菜单保留手动选择歌词的入口。
 - 网易云音乐和 QQ 音乐支持账号登录、搜索、歌单浏览和播放。服务端的可用性及曲目播放权限以相应平台为准。
 - 听歌统计按音乐来源筛选，本地资料支持备份、恢复和迁移。
-- B 站支持扫码登录、视频搜索、BV 号查找与音频播放，收藏夹使用与 QQ、网易云相同的左侧可折叠分组和歌单详情页，听歌统计支持 B 站来源筛选。
-- 3.1 支持新建 B 站收藏夹，以及将单条或批量稿件添加到收藏夹并同步云端。客户端不提供删除 B 站收藏夹或取消收藏的操作。封面和账号头像会自动读取。
+- bilibili 支持扫码登录、视频搜索、BV 号查找与音频播放，收藏夹使用与 QQ、网易云相同的左侧可折叠分组和歌单详情页，听歌统计支持 bilibili 来源筛选。
+- 3.1 支持新建 bilibili 收藏夹，以及将单条或批量稿件添加到收藏夹并同步云端。客户端不提供删除 bilibili 收藏夹或取消收藏的操作。封面和账号头像会自动读取。
 - 3.1 新增 GitHub 正式版更新检查：后台提醒和手动检查，可关闭自动检查，由用户决定下载和安装。
-- 在「设置 → 侧栏 → 歌单与收藏夹 → 歌单与收藏夹管理」统一管理网易云、QQ、B 站和本地歌单的侧栏显示，支持搜索、隐藏与恢复。隐藏设置按账号保存，不删除歌单或收藏内容，现有的新建和添加入口保留。
+- 在「设置 → 侧栏 → 歌单与收藏夹 → 歌单与收藏夹管理」统一管理网易云、QQ、bilibili 和本地歌单的侧栏显示，支持搜索、隐藏与恢复。隐藏设置按账号保存，不删除歌单或收藏内容，现有的新建和添加入口保留。
 - 顶部搜索与窗口工具栏保持固定，歌曲列表独立滚动，边缘使用柔和过渡。本地音乐可从曲库移除，保留磁盘原文件；自建歌单内仅移出该歌单。
 
-3.0 的完整更新内容见 [更新记录](CHANGELOG.md)。
+3.1 的完整更新内容见 [更新记录](CHANGELOG.md)。
+
+## Windows 下载与升级
+
+[下载 Whale 3.1 安装包](https://github.com/zhongqing0322/little-whale-player/releases/download/v3.1/Whale-3.1-Windows-x64-Setup.exe) · [程序 ZIP](https://github.com/zhongqing0322/little-whale-player/releases/download/v3.1/Whale-3.1-Windows-x64.zip) · [发布说明与校验文件](https://github.com/zhongqing0322/little-whale-player/releases/tag/v3.1)
+
+覆盖安装会沿用 Windows 登记的原安装位置，仅更新程序与资源，保留歌曲、歌单、账号和听歌统计。安装前请从托盘菜单退出 Whale，等待当前统计保存；安装器不会强制结束播放器。首次安装默认使用当前用户的 `%LOCALAPPDATA%\Programs\Whale`，可在安装页选择目录。桌面、开始菜单和安装目录快捷方式均带 `--show` 参数。
 
 ## 在 Windows 构建
 
@@ -23,7 +29,7 @@ Whale（原 Little Whale Player / 小鲸鱼播放器）是一款基于 Cloudy �
 go tool mygo build
 ```
 
-生成的程序和安装包位于 `build/windows-amd64/`。预编译版本见 [GitHub Releases](https://github.com/zhongqing0322/little-whale-player/releases)。
+生成的程序和安装包位于 `build/windows-amd64/`。本项目发布包使用 [Windows 打包脚本](scripts/package-windows.py) 整理现有构建，保留已登记的安装位置并生成带 `--show` 的快捷方式；默认 MyGo 安装器不包含这些修改。脚本参数见 `python scripts/package-windows.py --help`，需要 Python、Pillow、NSIS 和 7-Zip。预编译版本见 [GitHub Releases](https://github.com/zhongqing0322/little-whale-player/releases)。
 
 ## 来源与许可证
 

@@ -26,7 +26,7 @@ func TestSplashPaintsOnlyAndEnds(t *testing.T) {
 		if tt.FramePending() {
 			tt.Frame()
 		}
-		if os.Getenv("SPLASH_SHOTS") != "" && (ms%200 == 0 && ms <= 1100) {
+		if os.Getenv("SPLASH_SHOTS") != "" && (ms%240 == 224 && ms < 1440) {
 			shots = append(shots, tt.Image())
 		}
 	}
@@ -50,7 +50,7 @@ func TestSplashPaintsOnlyAndEnds(t *testing.T) {
 		f, _ := os.Create(out)
 		png.Encode(f, sheet)
 		f.Close()
-		fmt.Println("frames at 0, 200, 400, 600, 800, 1000 ms")
+		fmt.Println("frames at 240, 480, 720, 960, 1200, 1440 ms")
 	}
 }
 
