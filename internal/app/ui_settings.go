@@ -805,6 +805,13 @@ func (a *app) settingsAccountPage(k *settingsKit) {
 		a.scrobbleRow(k)
 		k.rowOf(settingRow{label: "QQ 音乐", desc: "听歌时长保存在 Whale 统计中", badge: "暂不支持上报"}, func() {})
 	})
+	k.group("观看历史同步", func() {
+		msg := a.bili.history.status
+		if msg == "" {
+			msg = "登录后，实际收听的 bilibili 视频会写入账号观看历史"
+		}
+		k.rowOf(settingRow{label: "bilibili 观看进度", desc: msg}, func() {})
+	})
 	a.whaleDataSettings(k)
 }
 

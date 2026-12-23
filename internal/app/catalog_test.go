@@ -206,11 +206,7 @@ func TestSearchSongSuggestionChoice(t *testing.T) {
 			}
 			tt.Type(query)
 			tt.Frame()
-			// Finish the debounce without the network; show one suggestion.
-			a.dismissSuggestions()
-			a.suggestions = suggestState{query: query, items: suggestionList(netease.Suggestions{
-				Songs: []netease.Track{{ID: 8, Name: song}},
-			})}
+			a.suggestions = suggestState{query: query, items: []string{song}}
 			settle(tt)
 			want := song
 			switch method {
@@ -218,14 +214,14 @@ func TestSearchSongSuggestionChoice(t *testing.T) {
 				tt.Key(0, ui.KeyDown)
 				tt.Key(0, ui.KeyEnter)
 			case "hover":
-				r, ok := tt.Find("单曲：" + song)
+				r, ok := tt.Find("搜索建议：" + song)
 				if !ok {
 					t.Fatal("song suggestion was not shown")
 				}
 				tt.Move(r.X+r.W/2, r.Y+r.H/2)
 				tt.Key(0, ui.KeyEnter)
 			case "click":
-				if err := tt.Click("单曲：" + song); err != nil {
+				if err := tt.Click("搜索建议：" + song); err != nil {
 					t.Fatal(err)
 				}
 			case "raw":
@@ -279,64 +275,49 @@ func TestSearchIgnoresBlank(t *testing.T) {
 	}
 }
 
-// A fallback artist can be opened by clicking it or by choosing it with the keyboard.
-func TestSearchArtistSuggestionChoice(t *testing.T) {
-	const query, name, id = "迷星叫", "MyGO!!!!!", 54743836
+func TestSearchKeywordChoice(t *testing.T) {
 	for _, method := range []string{"click", "arrows"} {
 		t.Run(method, func(t *testing.T) {
+			fakeSearch(t)
 			a := newTestApp()
 			a.settings = defaultSettings()
-			a.artists[id] = &artistData{profile: &netease.ArtistProfile{Artist: netease.Artist{ID: id, Name: name}}}
 			tt := ui.NewTester(a.view, 1200, 800)
 			tt.Frame()
-			if err := tt.Click("搜索"); err != nil {
-				t.Fatal(err)
-			}
-			tt.Type(query)
-			tt.Frame()
-			a.suggestions.timer.Stop()
-			a.suggestions.receive(a.suggestions.gen, netease.Suggestions{
-				Artists: []netease.Artist{{ID: id, Name: name}},
-				Songs:   []netease.Track{{ID: 8, Name: query}},
-				Order:   []string{"artists", "songs"},
-			}, nil)
+			tt.Click("搜索")
+			tt.Type("起风了")
 			settle(tt)
-			if method == "arrows" {
+			if _, ok := tt.Find("在网易云音乐中搜索“起风了”"); ok {
+				t.Fatal("provider-specific shortcut")
+			}
+			if method == "click" {
+				if err := tt.Click("搜索建议：起风了 伴奏"); err != nil {
+					t.Fatal(err)
+				}
+			} else {
 				tt.Key(0, ui.KeyDown)
 				tt.Key(0, ui.KeyEnter)
-			} else if err := tt.Click("歌手：" + name); err != nil {
-				t.Fatal(err)
 			}
 			tt.Frame()
-			if a.route != (route{page: pageArtist, id: id}) || !slices.Equal(a.settings.SearchHistory, []string{query}) {
-				t.Fatalf("opened %+v, history %q", a.route, a.settings.SearchHistory)
+			if a.route.query != "起风了 伴奏" || a.route.page != pageSearch {
+				t.Fatal(a.route)
 			}
 		})
 	}
 }
 
-// A response for a dismissed search used to be accepted if the same text was typed again.
-func TestSearchSuggestionStaleResponse(t *testing.T) {
-	const query = "迷星叫"
+func TestSearchSuggestionReplacement(t *testing.T) {
 	a := newTestApp()
-	a.suggest(query)
-	first := a.suggestions.gen
-	a.dismissSuggestions()
-	a.suggestions.receive(first, netease.Suggestions{Artists: []netease.Artist{{ID: 1}}}, nil)
-	if len(a.suggestions.items) != 0 {
-		t.Fatal("a dismissed search accepted its response")
+	a.suggest("春")
+	a.suggest("风")
+	if len(a.suggestions.items) == 0 || slices.Contains(a.suggestions.items, "春 伴奏") {
+		t.Fatal(a.suggestions)
 	}
-	a.suggest(query)
-	a.suggestions.timer.Stop()
-	current := a.suggestions.gen
-	a.suggestions.receive(current, netease.Suggestions{Artists: []netease.Artist{{ID: 2}}}, nil)
-	a.suggestions.receive(first, netease.Suggestions{Artists: []netease.Artist{{ID: 1}}}, nil)
-	if got := a.suggestions.items; len(got) != 1 || got[0].route.id != 2 {
-		t.Fatalf("the old response replaced the current artist: %+v", got)
+	a.dismissSuggestions()
+	if len(a.suggestions.items) != 0 {
+		t.Fatal(a.suggestions)
 	}
 }
 
-// Tab goes to the search field, not to the magnifier in it first.
 func TestSearchTabOrder(t *testing.T) {
 	fakeSearch(t)
 	a := newTestApp()
@@ -352,35 +333,23 @@ func TestSearchTabOrder(t *testing.T) {
 	}
 }
 
-// Typing asks for suggestions once it pauses, and a suggested album opens
-// its page, remembering the query.
-func TestSuggestionOpensPage(t *testing.T) {
-	asked := make(chan string, 4)
-	searchSuggest = func(q string) (netease.Suggestions, error) { asked <- q; return netease.Suggestions{}, nil }
-	defer func() { searchSuggest = netease.SearchSuggest }()
+func TestSearchRecentKeywordKeepsSource(t *testing.T) {
 	a := newTestApp()
 	a.settings = defaultSettings()
+	a.settings.SearchHistory = []string{"迷跡波"}
+	a.settings.SearchSource = "bilibili"
+	a.bili.searchQuery = "迷跡波"
 	tt := ui.NewTester(a.view, 1200, 800)
 	tt.Frame()
 	tt.Click("搜索")
 	tt.Type("迷跡")
-	tt.Frame()
-	if q := wait(t, asked, "suggestions"); q != "迷跡" {
-		t.Fatalf("suggestions for %q", q)
-	}
-	// As they land, which post drops without a window.
-	a.suggestions.loading = false
-	a.suggestions.items = suggestionList(netease.Suggestions{
-		Albums: []netease.AlbumProfile{{Album: netease.Album{ID: 8, Name: "迷跡波"}, Artists: []netease.Artist{{Name: "MyGO!!!!!"}}}},
-		Order:  []string{"albums"},
-	})
 	settle(tt)
-	if err := tt.Click("专辑：迷跡波"); err != nil {
+	if err := tt.Click("迷跡波"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if a.route != (route{page: pageAlbum, id: 8}) || !slices.Equal(a.settings.SearchHistory, []string{"迷跡"}) {
-		t.Fatalf("opened %+v, history %q", a.route, a.settings.SearchHistory)
+	if a.route.page != pageBilibili || a.route.query != "迷跡波" {
+		t.Fatal(a.route)
 	}
 }
 

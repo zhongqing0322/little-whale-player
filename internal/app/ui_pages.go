@@ -421,6 +421,17 @@ func (a *app) playlistDetailHeader(c *ui.Context, kind, title, meta, description
 	})
 }
 
+func videoViews(n int64) string {
+	if n < 10000 {
+		return fmt.Sprint(n)
+	}
+	tenths := n / 1000
+	if n%1000 >= 500 {
+		tenths++
+	}
+	return fmt.Sprintf("%d.%d万", tenths/10, tenths%10)
+}
+
 func (a *app) trackAvailabilityBadge(c *ui.Context, tr *netease.Track) {
 	label, tip := "", ""
 	if tr.Provider == "bilibili" {
@@ -430,7 +441,7 @@ func (a *app) trackAvailabilityBadge(c *ui.Context, tr *netease.Track) {
 	} else if tr.QQID > 0 {
 		label = a.qqAvailabilityLabel(tr, c.Now())
 		tip = qqAvailabilityTip(label)
-	} else if !tr.Playable() {
+	} else if !a.rowPlayable(tr) {
 		switch tr.Fee {
 		case 1:
 			label, tip = "VIP", "网易云音乐标记为会员曲目"
@@ -480,7 +491,15 @@ func (a *app) trackRowsGrouped(c *ui.Context, tracks []netease.Track, groups []a
 		pid = a.route.id
 	}
 	// An album's page has no column of the album its songs are on.
-	wide := a.pageWidth(c) > 820 && a.route.page != pageAlbum
+	video := a.route.page == pageBilibili && a.route.query != ""
+	rowHeight, thumb := float32(54), float32(112)
+	if video {
+		rowHeight = 82
+		if a.pageWidth(c) < 680 {
+			thumb = 80
+		}
+	}
+	wide := !video && a.pageWidth(c) > 820 && a.route.page != pageAlbum
 	top, bottom := a.insets(c)
 	listBottom := bottom
 	if batch {
@@ -558,19 +577,35 @@ func (a *app) trackRowsGrouped(c *ui.Context, tracks []netease.Track, groups []a
 				a.nowPlayingBars(c)
 				return
 			}
-			a.indexOrPlay(c, row, at+1, hovered && tr.Playable(), p.text, p.faint)
+			a.indexOrPlay(c, row, at+1, hovered && a.rowPlayable(tr), p.text, p.faint)
 		})
 		if covers {
 			grown := float32(1)
 			if hovered {
 				grown = 1.08
 			}
-			a.trackCover(c, tr, 96, 38, 8).AnimatePose(ui.Pose{Scale: grown}, ui.Snappy)
+			if video {
+				ui.Box(c.Key("thumbnail")).Size(thumb, thumb*9/16).Shrink(0).Radius(8).Children(func() { a.coverFillBox(c, tr.ID, tr.Album.PicURL, 320, 96, 8) })
+			} else {
+				a.trackCover(c, tr, 96, 38, 8).AnimatePose(ui.Pose{Scale: grown}, ui.Snappy)
+			}
 		}
 		ui.Column(c).Grow(3).Basis(0).MinWidth(0).Gap(3).Children(func() {
 			name := p.text
 			if playing {
 				name = p.accent
+			}
+			if video {
+				ui.Text(c, tr.Name).FontSize(14).FontWeight(600).TextColor(name).MaxLines(2).LineHeight(1.28).Tooltip(tr.Name)
+				meta := "UP 主  " + tr.ArtistNames()
+				if tr.BiliViews > 0 {
+					meta += "    ·    " + videoViews(tr.BiliViews) + "次播放"
+				}
+				if tr.BiliPublished > 0 {
+					meta += "    ·    " + time.Unix(tr.BiliPublished, 0).Format("2006-01-02")
+				}
+				ui.Text(c, meta).FontSize(12).TextColor(p.muted).SingleLine().Tooltip(meta)
+				return
 			}
 			spans := []ui.Span{{Text: tr.Name, Weight: 600, Color: name}}
 			if len(tr.Alias) > 0 {
@@ -619,7 +654,7 @@ func (a *app) trackRowsGrouped(c *ui.Context, tracks []netease.Track, groups []a
 		// A liked song's heart shows; the others' as the pointer is on them.
 		// A downloaded song, NetEase's still, has one too (1.3.10); a
 		// file NetEase knows nothing of keeps the room, its row in line.
-		if !batch {
+		if !batch && !video {
 			ui.Box(c).Size(32, 32).Center().Children(func() {
 				if !heartless(tr) && (a.isLiked(tr) || hovered) {
 					a.likeButton(c.Key("like"), tr, 15, p.muted)
@@ -658,7 +693,7 @@ func (a *app) trackRowsGrouped(c *ui.Context, tracks []netease.Track, groups []a
 		tr := &tracks[i]
 		playing := cur != nil && cur.ID == tr.ID
 		selected := batch && a.batch.selected[tr.ID]
-		row := ui.ButtonBase(c.Key(tr.ID)).Height(54).PaddingX(12).Gap(14).Radius(14).AlignItems(ui.Center).FocusRing(false).Label(tr.Name)
+		row := ui.ButtonBase(c.Key(tr.ID)).Height(rowHeight).PaddingX(12).Gap(14).Radius(14).AlignItems(ui.Center).FocusRing(false).Label(tr.Name)
 		shift := float32(0)
 		if moveRows {
 			shift = a.trackRowShift(row, positions[slot], float32(d.part(i)*songRowH))
@@ -700,7 +735,7 @@ func (a *app) trackRowsGrouped(c *ui.Context, tracks []netease.Track, groups []a
 			shift += 10 * (1 - shown)
 		}
 		row.Translate(0, shift)
-		if !tr.Playable() {
+		if !a.rowPlayable(tr) {
 			shown *= 0.42
 		}
 		if own != nil {
@@ -723,6 +758,8 @@ func (a *app) trackRowsGrouped(c *ui.Context, tracks []netease.Track, groups []a
 			switch {
 			case batch:
 				a.clickBatch(tracks, i, row.ClickModifiers())
+			case a.qqBlocked(tr):
+				a.say("qq-unavailable", "QQ 音乐当前账号暂不可播放这首歌")
 			case tr.Playable() && a.route.isSongSearch():
 				// A song searched for joins what plays, after the one
 				// playing, rather than the results replacing the queue.
@@ -760,7 +797,7 @@ func (a *app) trackRowsGrouped(c *ui.Context, tracks []netease.Track, groups []a
 			if g.held {
 				bg = p.hover
 			}
-			row := ui.Row(c).Height(songRowH).PaddingX(12).Gap(14).Radius(14).AlignItems(ui.Center).Background(bg)
+			row := ui.Row(c).Height(rowHeight).PaddingX(12).Gap(14).Radius(14).AlignItems(ui.Center).Background(bg)
 			row.Children(func() { cells(c, row, &g.track, g.at, g.held) })
 		}
 	}

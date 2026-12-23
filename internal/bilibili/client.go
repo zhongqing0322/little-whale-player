@@ -158,7 +158,10 @@ func (c *Client) request(r *http.Request, out any) error {
 	if json.NewDecoder(io.LimitReader(res.Body, 8<<20)).Decode(&envelope) != nil {
 		return errors.New("bilibili 响应格式无效")
 	}
-	if envelope.Code != 0 {
+	// Public search metadata can accompany a signed-out navigation response.
+	// Account, favorites and history still require their normal success code.
+	_, publicSearch := out.(*searchNavigation)
+	if envelope.Code != 0 && !(publicSearch && envelope.Code == -101 && r.URL.Path == "/x/web-interface/nav") {
 		if envelope.Code == -412 || envelope.Code == -352 {
 			return c.limitRequests(res.Header.Get("Retry-After"))
 		}
@@ -235,6 +238,7 @@ func (c *Client) Video(ctx context.Context, bvid string) (Video, error) {
 }
 
 type Media struct {
+	ID   AudioID
 	URL  string
 	Size int64
 	Type string
@@ -244,12 +248,26 @@ func (c *Client) Audio(ctx context.Context, bvid string, cid int64) (Media, erro
 	if BVID(bvid) != bvid {
 		return Media{}, errors.New("这首歌没有可用的 bilibili 音源")
 	}
-	if cid <= 0 {
+	var audioID AudioID
+	{
 		v, err := c.Video(ctx, bvid)
 		if err != nil {
 			return Media{}, err
 		}
-		cid = v.CID
+		if cid <= 0 {
+			cid = v.CID
+		}
+		if v.BVID == bvid && v.ID > 0 && cid > 0 {
+			if cid == v.CID {
+				audioID = AudioID{v.ID, cid}
+			}
+			for _, page := range v.Pages {
+				if cid == page.CID {
+					audioID = AudioID{v.ID, cid}
+					break
+				}
+			}
+		}
 	}
 	var got struct {
 		Dash struct {
@@ -277,7 +295,7 @@ func (c *Client) Audio(ctx context.Context, bvid string, cid int64) (Media, erro
 		}
 		parsed, err := url.Parse(u)
 		if err == nil && parsed.Scheme == "https" && parsed.Host != "" {
-			return Media{URL: u, Type: "m4a"}, nil
+			return Media{ID: audioID, URL: u, Type: "m4a"}, nil
 		}
 	}
 	return Media{}, errors.New("bilibili 未提供可播放音频，请检查 bilibili 登录和视频权限")
@@ -303,18 +321,21 @@ func sign(q url.Values, key string, now time.Time) url.Values {
 	out.Set("w_rid", hex.EncodeToString(sum[:]))
 	return out
 }
+
+type searchNavigation struct {
+	WBI struct {
+		Image string `json:"img_url"`
+		Sub   string `json:"sub_url"`
+	} `json:"wbi_img"`
+}
+
 func (c *Client) wbiKey(ctx context.Context) (string, error) {
 	c.wbiMu.Lock()
 	defer c.wbiMu.Unlock()
 	if c.wbi != "" && time.Since(c.wbiAt) < time.Hour {
 		return c.wbi, nil
 	}
-	var v struct {
-		WBI struct {
-			Image string `json:"img_url"`
-			Sub   string `json:"sub_url"`
-		} `json:"wbi_img"`
-	}
+	var v searchNavigation
 	if err := c.get(ctx, c.API, "/x/web-interface/nav", nil, &v); err != nil {
 		return "", err
 	}
@@ -333,6 +354,9 @@ func (c *Client) wbiKey(ctx context.Context) (string, error) {
 }
 
 type SearchVideo struct {
+	Views     int64 `json:"play"`
+	Published int64 `json:"pubdate"`
+
 	ID       int64  `json:"id"`
 	BVID     string `json:"bvid"`
 	Title    string `json:"title"`
@@ -344,6 +368,9 @@ type SearchVideo struct {
 var tags = regexp.MustCompile(`<[^>]*>`)
 
 func (c *Client) Search(ctx context.Context, keyword string, page int) ([]SearchVideo, int, error) {
+	return c.SearchOrdered(ctx, keyword, page, "")
+}
+func (c *Client) SearchOrdered(ctx context.Context, keyword string, page int, order string) ([]SearchVideo, int, error) {
 	key, err := c.wbiKey(ctx)
 	if err != nil {
 		return nil, 0, err
@@ -355,7 +382,11 @@ func (c *Client) Search(ctx context.Context, keyword string, page int) ([]Search
 		Items []SearchVideo `json:"result"`
 		Total int           `json:"numResults"`
 	}
-	q := sign(url.Values{"search_type": {"video"}, "keyword": {keyword}, "page": {strconv.Itoa(page)}}, key, time.Now())
+	q := url.Values{"search_type": {"video"}, "keyword": {keyword}, "page": {strconv.Itoa(page)}}
+	if order == "click" || order == "pubdate" {
+		q.Set("order", order)
+	}
+	q = sign(q, key, time.Now())
 	if err := c.get(ctx, c.API, "/x/web-interface/wbi/search/type", q, &v); err != nil {
 		return nil, 0, err
 	}

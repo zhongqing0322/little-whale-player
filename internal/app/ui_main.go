@@ -418,11 +418,39 @@ func (a *app) show(r route) {
 		}
 	}
 	a.route = r
-	if r.isSongSearch() || r.page == pageQQ && r.query != "" {
+	if r.isSongSearch() {
 		a.query, a.searched = r.query, r
+		source := "netease"
+		switch r.page {
+		case pageQQ:
+			source = "qq"
+		case pageBilibili:
+			source = "bilibili"
+		default:
+			a.lastNetSearch = r
+		}
+		if a.settings.SearchSource != source {
+			a.settings.SearchSource = source
+			a.settings.save()
+		}
 	}
 	a.seePage(r)
 	a.load(r)
+	if r.isSongSearch() && a.win != nil {
+		// A submitted query warms the other platforms without changing the active tab.
+		if r.page != pageSearch {
+			if a.lastNetSearch.query != r.query {
+				a.lastNetSearch = route{page: pageSearch, query: r.query, kind: netease.SearchSongs}
+			}
+			a.loadSearch(a.lastNetSearch, false)
+		}
+		if r.page != pageQQ && a.qql.searchRoute.query != r.query {
+			a.fetchQQSearch(route{page: pageQQ, query: r.query, kind: netease.SearchSongs}, false)
+		}
+		if r.page != pageBilibili && a.bili.searchQuery != r.query {
+			a.searchBili(r.query, false)
+		}
+	}
 	// Pages shown long ago go, and once browsing stops a while, the
 	// memory the pages left took.
 	a.trimPageCaches()
@@ -434,7 +462,9 @@ func (a *app) load(r route) {
 	switch r.page {
 	case pageBilibili:
 		if r.query != "" {
-			a.searchBili(r.query, false)
+			if a.bili.searchQuery != r.query {
+				a.searchBili(r.query, false)
+			}
 		} else {
 			a.loadBiliFolders()
 		}
@@ -444,13 +474,15 @@ func (a *app) load(r route) {
 		l := &a.qql
 		if r.query == "" {
 			l.searchMode = false
-			l.searchVersion++
 			if isQQCollection(r) {
 				a.loadQQCollection(r)
 			}
 		} else {
 			l.query = r.query
-			a.searchQQ(r.query, false)
+			l.searchMode = true
+			if l.searchRoute != r {
+				a.searchQQ(r.query, false)
+			}
 		}
 	case pageQQPlaylist:
 		a.showQQPlaylist(r.id)

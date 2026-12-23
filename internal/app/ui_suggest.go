@@ -1,94 +1,79 @@
 package app
 
 import (
-	"fmt"
-	"strings"
-	"time"
-
 	"github.com/egoist/mygo/ui"
-
 	"netease-music-mygo/internal/netease"
+	"strings"
 )
 
-// suggestDelay is how long typing pauses before suggestions are asked for.
-const suggestDelay = 220 * time.Millisecond
-
-// suggestState is what a search may be after, as its query is typed.
+// The popup holds plain queries. Typing never sends partial text to a provider.
 type suggestState struct {
-	gen     uint64 // changes even when the same query is typed again
-	query   string // what they are for
-	items   []suggestion
-	loading bool
-	failed  bool
-	timer   *time.Timer // waiting for typing to pause
+	query string
+	items []string
 }
 
-// suggestion is a page a query may be after: a song's search, or an
-// artist's, album's or playlist's page.
-type suggestion struct {
-	key          string // its option in the popup
-	name, detail string
-	kind         string
-	route        route
+func (a *app) dismissSuggestions() { a.suggestions = suggestState{} }
+func (a *app) recentKeywords(q string) []string {
+	var out []string
+	for _, h := range a.settings.SearchHistory {
+		if !strings.EqualFold(q, h) {
+			out = append(out, h)
+		}
+		if len(out) == 3 {
+			break
+		}
+	}
+	return out
 }
-
-// suggest asks for suggestions for q, once typing pauses.
 func (a *app) suggest(q string) {
-	s := &a.suggestions
-	if q == s.query {
+	if a.suggestions.query == q {
 		return
 	}
-	a.dismissSuggestions()
-	s.query, s.loading = q, true
-	gen, fetch := s.gen, searchSuggest
-	s.timer = time.AfterFunc(suggestDelay, func() {
-		res, err := fetch(q)
-		a.post(func() { s.receive(gen, res, err) })
-	})
-}
-
-func (s *suggestState) receive(gen uint64, res netease.Suggestions, err error) {
-	if gen != s.gen {
-		return
+	state := suggestState{query: q}
+	seen := map[string]bool{strings.ToLower(q): true}
+	for _, h := range a.recentKeywords(q) {
+		seen[strings.ToLower(h)] = true
 	}
-	s.timer, s.loading, s.failed = nil, false, err != nil
-	s.items = suggestionList(res)
-}
-
-func (a *app) dismissSuggestions() {
-	s := &a.suggestions
-	if s.timer != nil {
-		s.timer.Stop()
+	add := func(word string) {
+		word = strings.Join(strings.Fields(word), " ")
+		key := strings.ToLower(word)
+		if len(state.items) < 5 && !seen[key] && strings.Contains(key, strings.ToLower(q)) {
+			seen[key] = true
+			state.items = append(state.items, word)
+		}
 	}
-	*s = suggestState{gen: s.gen + 1}
-}
-
-// suggestionList is the first ten suggestions, the kinds in the order
-// chosen for them.
-func suggestionList(res netease.Suggestions) []suggestion {
-	byKind := map[string][]suggestion{}
-	for _, t := range res.Songs {
-		byKind["songs"] = append(byKind["songs"], suggestion{fmt.Sprint("song:", t.ID), t.Name, t.ArtistNames(), "单曲",
-			route{page: pageSearch, query: t.Name, kind: netease.SearchSongs}})
+	for _, h := range a.settings.SearchHistory {
+		add(h)
 	}
-	for _, ar := range res.Artists {
-		byKind["artists"] = append(byKind["artists"], suggestion{fmt.Sprint("artist:", ar.ID), ar.Name, "", "歌手",
-			route{page: pageArtist, id: ar.ID}})
+	var songs []netease.Track
+	if d := a.searches[route{page: pageSearch, query: a.searched.query, kind: netease.SearchSongs}]; d != nil {
+		songs = d.res.Songs
 	}
-	for _, al := range res.Albums {
-		byKind["albums"] = append(byKind["albums"], suggestion{fmt.Sprint("album:", al.ID), al.Name, al.ArtistNames(), "专辑",
-			route{page: pageAlbum, id: al.ID}})
+	// Interleave available matches instead of rendering provider-specific assets.
+	pools := [][]netease.Track{a.lib.tracks, songs, a.qql.result, a.bili.search}
+	for i := 0; i < 100 && len(state.items) < 5; i++ {
+		for _, list := range pools {
+			if i >= len(list) {
+				continue
+			}
+			t := list[i]
+			artist := t.ArtistNames()
+			if strings.EqualFold(t.Name, q) {
+				add(t.Name + " " + artist)
+			} else {
+				add(t.Name)
+			}
+			add(artist)
+		}
 	}
-	for _, pl := range res.Playlists {
-		byKind["playlists"] = append(byKind["playlists"], suggestion{fmt.Sprint("playlist:", pl.ID), pl.Name, pl.Creator.Nickname, "歌单",
-			route{page: pagePlaylist, id: pl.ID}})
+	if !strings.Contains(q, "://") && !strings.HasPrefix(q, "BV") {
+		for _, suffix := range []string{"伴奏", "翻唱", "现场版", "纯音乐", "原唱"} {
+			if !strings.Contains(q, suffix) {
+				add(q + " " + suffix)
+			}
+		}
 	}
-	var out []suggestion
-	for _, kind := range append(res.Order, "songs", "artists", "albums", "playlists") {
-		out = append(out, byKind[kind]...)
-		delete(byKind, kind) // listed once, if also in the order
-	}
-	return out[:min(len(out), 10)]
+	a.suggestions = state
 }
 
 // searchButton is the magnifier of the search field, which searches as Enter
@@ -124,7 +109,7 @@ func (a *app) searchField(c *ui.Context, width float32) {
 		submit := searchButton(c.Key("submit"), p.muted, strings.TrimSpace(a.query) != "")
 		cb := ui.ComboboxBase(c.Key("search"), &a.query)
 		in := cb.Input.Bind(&a.searchBox).Grow(1).MinWidth(0).
-			Placeholder("搜索歌曲、歌手、播客").FontSize(13).Label("搜索")
+			Placeholder("搜索歌曲、歌手、视频").FontSize(13).Label("搜索")
 		q := strings.TrimSpace(a.query)
 		a.songRecognitionButton(c, field)
 		s := &a.suggestions
@@ -151,6 +136,7 @@ func (a *app) searchField(c *ui.Context, width float32) {
 				shown.history = a.settings.SearchHistory
 			} else {
 				panel.Label("搜索建议")
+				shown.history = a.recentKeywords(q)
 				if s.query == q {
 					shown.items = s.items
 				}
@@ -194,27 +180,13 @@ func (a *app) choose(key, q string) {
 		a.search(h)
 		return
 	}
-	if key == "query-qq" {
-		a.openQQSearch(q)
-		return
-	}
 	if key == "query" {
 		a.search(q)
 		return
 	}
-	for _, sg := range a.suggestions.items {
-		if sg.key != key {
-			continue
-		}
-		if sg.route.page == pageSearch {
-			a.query = sg.route.query
-			a.searchFor(sg.route)
-			return
-		}
-		a.rememberSearch(q)
-		a.dismissSuggestions()
-		a.open(sg.route)
-		return
+	if word, ok := strings.CutPrefix(key, "keyword:"); ok {
+		a.query = word
+		a.search(word)
 	}
 }
 
@@ -223,7 +195,7 @@ func (a *app) choose(key, q string) {
 type suggestShown struct {
 	q       string
 	history []string
-	items   []suggestion
+	items   []string
 }
 
 // suggestList fills the search field's popup with what shown holds, each
@@ -254,23 +226,27 @@ func (a *app) suggestList(c *ui.Context, shown suggestShown, option func(key, la
 			q := shown.q
 			row("query", "搜索“"+q+"”").Children(func() {
 				ui.Icon(c, iconSearch).Size(13, 13).TextColor(p.muted)
-				ui.Text(c, "在网易云音乐中搜索“"+q+"”").FontSize(13).FontWeight(500).SingleLine().Shrink(1).MinWidth(0)
+				ui.Text(c, "搜索“"+q+"”").FontSize(13).FontWeight(500).SingleLine().Shrink(1).MinWidth(0)
 			})
-			for _, sg := range shown.items {
-				row(sg.key, sg.kind+"："+sg.name).Children(func() {
-					ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Gap(2).Children(func() {
-						ui.Text(c, sg.name).FontSize(13).SingleLine()
-						if sg.detail != "" {
-							ui.Text(c, sg.detail).FontSize(11.5).TextColor(p.muted).SingleLine()
-						}
-					})
-					ui.Text(c, sg.kind).FontSize(11.5).TextColor(p.faint)
+			section := func(title string) { ui.Text(c, title).FontSize(12).TextColor(p.muted).Padding(8, 10, 3, 10) }
+			if len(shown.history) > 0 {
+				section("最近搜索")
+			}
+			for _, h := range shown.history {
+				row("history:"+h, h).Children(func() {
+					ui.Icon(c, iconSearch).Size(13, 13).TextColor(p.muted)
+					ui.Text(c, h).FontSize(13).SingleLine().Shrink(1).MinWidth(0)
 				})
 			}
-			row("query-qq", "在 QQ 音乐中搜索“"+q+"”").Children(func() {
-				ui.Icon(c, iconSearch).Size(13, 13).TextColor(p.muted)
-				ui.Text(c, "在 QQ 音乐中搜索“"+q+"”").FontSize(13).SingleLine().Shrink(1).MinWidth(0)
-			})
+			if len(shown.items) > 0 {
+				section("搜索建议")
+			}
+			for _, word := range shown.items {
+				row("keyword:"+word, "搜索建议："+word).Children(func() {
+					ui.Icon(c, iconSearch).Size(13, 13).TextColor(p.muted)
+					ui.Text(c, word).FontSize(13).SingleLine().Shrink(1).MinWidth(0)
+				})
+			}
 		})
 	}
 }

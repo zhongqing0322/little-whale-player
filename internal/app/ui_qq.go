@@ -90,6 +90,8 @@ func (a *app) pollQQ(key string, gen int) {
 				a.qq.err = qqmusic.LoginErrorMessage(err)
 				done = true
 			case code == 803:
+				a.qql.availability = nil
+				a.qql.membership = qqmusic.MembershipUnknown
 				a.qq.step = 2
 				if nickname != "" {
 					a.qq.nickname = nickname
@@ -254,6 +256,21 @@ func (a *app) applyQQProfile(profile *qqmusic.Profile) {
 			a.qql.readCancel()
 		}
 		a.qql.accountVersion++
+		a.qql.availability = nil
+		a.qql.membership = qqmusic.MembershipUnknown
+		if a.win != nil {
+			version := a.qql.accountVersion
+			go func() {
+				level, err := qqmusic.UserMembership()
+				if err == nil {
+					a.post(func() {
+						if version == a.qql.accountVersion {
+							a.qql.membership = level
+						}
+					})
+				}
+			}()
+		}
 		a.qql.request++
 		a.qql.playlistCache = nil
 		a.qql.playlistLoading = playlistLoadingState{}

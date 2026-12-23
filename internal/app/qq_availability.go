@@ -33,6 +33,10 @@ func (a *app) noteQQAvailability(id int64, status qqmusic.PlayStatus) {
 
 func (a *app) qqAvailabilityLabel(track *netease.Track, now time.Time) string {
 	catalog := qqmusic.PlayStatus(track.QQAvailability)
+	// Share the badge only. Playback still distinguishes purchased tracks.
+	if catalog == qqmusic.PlayPaid {
+		catalog = qqmusic.PlayVIP
+	}
 	if played, ok := a.qql.availability[track.QQID]; ok && now.Sub(played.at) < 2*time.Minute {
 		switch played.status {
 		case qqmusic.PlayAvailable:
@@ -40,7 +44,7 @@ func (a *app) qqAvailabilityLabel(track *netease.Track, now time.Time) string {
 				return ""
 			}
 		case qqmusic.PlayBlocked:
-			if catalog == qqmusic.PlayVIP || catalog == qqmusic.PlayPaid {
+			if catalog == qqmusic.PlayVIP {
 				return string(catalog) + " · 暂不可播"
 			}
 			if catalog != qqmusic.PlayNoRights {
@@ -56,9 +60,7 @@ func (a *app) qqAvailabilityLabel(track *netease.Track, now time.Time) string {
 func qqAvailabilityTip(label string) string {
 	switch label {
 	case "VIP":
-		return "QQ 音乐标记为会员曲目，是否可播取决于当前账号"
-	case "付费":
-		return "QQ 音乐标记为付费曲目"
+		return "播放权限取决于当前账号的会员或购买状态"
 	case "无版权":
 		return "QQ 音乐明确返回暂无版权"
 	case "网络异常":
@@ -67,3 +69,32 @@ func qqAvailabilityTip(label string) string {
 		return "QQ 音乐暂未提供可用音源，可以重试"
 	}
 }
+
+// A purchase or a successful stream takes precedence over catalog badges.
+// Unknown membership and network errors are not denials.
+func (a *app) qqBlocked(t *netease.Track) bool {
+	if t.QQID == 0 || t.LocalPath != "" {
+		return false
+	}
+	blocked := false
+	switch qqmusic.PlayStatus(t.QQAvailability) {
+	case qqmusic.PlayNoRights, qqmusic.PlayBlocked:
+		blocked = true
+	case qqmusic.PlayVIP:
+		blocked = !a.qqSignedIn() || a.qql.membership == qqmusic.MembershipFree
+	case qqmusic.PlayPaid:
+		blocked = !a.qqSignedIn()
+	}
+	if seen, ok := a.qql.availability[t.QQID]; ok && time.Since(seen.at) < 2*time.Minute {
+		switch seen.status {
+		case qqmusic.PlayAvailable:
+			return false
+		case qqmusic.PlayBlocked, qqmusic.PlayNoRights:
+			blocked = true
+		case qqmusic.PlayNetwork:
+			return false
+		}
+	}
+	return blocked && a.localFileFor(*t) == ""
+}
+func (a *app) rowPlayable(t *netease.Track) bool { return t.Playable() && !a.qqBlocked(t) }

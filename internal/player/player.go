@@ -33,7 +33,9 @@ const (
 // Player plays a queue of tracks. Its methods run on the main thread;
 // loading happens on goroutines, whose results post brings back there.
 type Player struct {
-	QQStatus func(songID int64, status qqmusic.PlayStatus)
+	NoPlayable func()
+	QQBlocked  func(*netease.Track) bool
+	QQStatus   func(songID int64, status qqmusic.PlayStatus)
 
 	SeekRevision uint64
 	post         func(func())
@@ -325,6 +327,12 @@ func (p *Player) ended() {
 	if p.at+1 >= len(p.order) && p.repeat == RepeatOff {
 		p.playing = false
 		p.sync()
+		return
+	}
+	if p.repeat == RepeatOff && p.feed == nil {
+		// Reserve the already played prefix of the skip budget. Automatic
+		// advancement must stop at the end even when the final song is blocked.
+		p.loadSkipping(p.at+1, p.at+1, true, 0, 1)
 		return
 	}
 	p.Next()
@@ -1034,7 +1042,41 @@ func (p *Player) load(at int) {
 // loadSkipping loads the track at order[at], to play or not, from from,
 // skipping those that cannot play: skipped of them so far.
 func (p *Player) loadSkipping(at, skipped int, play bool, from time.Duration, direction int) {
+	// Walk the active order (including shuffle) without recursing for
+	// long runs of tracks already known to be unavailable.
+	for play && p.blockedQQ(at) {
+		skipped++
+		if skipped >= len(p.order) {
+			p.stop()
+			if p.track == nil || p.at < 0 || p.at >= len(p.order) || p.track.ID != p.queue[p.order[p.at]].ID {
+				p.at = at
+				p.track = &p.queue[p.order[at]]
+			}
+			p.pending = 0
+			p.playing = false
+			p.err = "没有可继续播放的歌曲"
+			if p.NoPlayable != nil {
+				p.NoPlayable()
+			}
+			p.sync()
+			return
+		}
+		at = (at + direction + len(p.order)) % len(p.order)
+		if direction > 0 && at == 0 && p.feed != nil {
+			p.awaitFeed()
+			return
+		}
+		from = 0
+	}
 	p.loadAttempt(at, skipped, play, from, direction, 0)
+}
+
+func (p *Player) blockedQQ(at int) bool {
+	if p.QQBlocked == nil || at < 0 || at >= len(p.order) {
+		return false
+	}
+	tr := &p.queue[p.order[at]]
+	return tr.QQID != 0 && p.QQBlocked(tr)
 }
 
 func (p *Player) loadAttempt(at, skipped int, play bool, from time.Duration, direction, retries int) {
@@ -1176,6 +1218,13 @@ func (p *Player) opened(gen int, t netease.Track, info *netease.Stream, s stream
 		var format *UnsupportedError
 		switch {
 		case errors.As(err, &format):
+		case errors.Is(err, qqmusic.ErrUnavailable), errors.Is(err, qqmusic.ErrNoCopyright):
+			if skipped+1 >= len(p.order) && p.playing {
+				if p.NoPlayable != nil {
+					p.NoPlayable()
+				}
+				p.err = "没有可继续播放的歌曲"
+			}
 		case unplayable(err) && !errors.Is(err, netease.ErrUnavailable):
 			p.err = "获取不到这首歌的播放地址"
 		case !errors.Is(err, netease.ErrUnavailable):
@@ -1352,7 +1401,7 @@ func (p *Player) openContext(ctx context.Context, t netease.Track, level string)
 		var media bilibili.Media
 		media, err = bilibili.Default.Audio(ctx, t.BiliBVID, t.BiliCID)
 		if err == nil {
-			info = &netease.Stream{URL: media.URL, Type: media.Type, Size: media.Size, Level: "standard", Headers: map[string]string{"User-Agent": bilibili.UserAgent, "Referer": bilibili.Referer}}
+			info = &netease.Stream{BiliAID: media.ID.AID, BiliCID: media.ID.CID, BiliBVID: t.BiliBVID, URL: media.URL, Type: media.Type, Size: media.Size, Level: "standard", Headers: map[string]string{"User-Agent": bilibili.UserAgent, "Referer": bilibili.Referer}}
 		}
 	} else if t.QQID != 0 {
 		var media *qqmusic.Stream

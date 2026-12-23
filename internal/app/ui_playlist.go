@@ -103,6 +103,7 @@ func artistGroups(tracks []netease.Track) []albumGroup {
 }
 
 // How a list of songs can be sorted.
+var videoOrders = []string{"综合排序", "最多播放", "最新发布"}
 var plSorts = []string{"默认排序", "按歌名", "按歌手", "按时长", "按专辑"}
 
 // albumArtist tells apart albums of one name that NetEase does not know,
@@ -344,7 +345,11 @@ func (a *app) toolRows(c *ui.Context, tracks []netease.Track, covers bool, heade
 	shown := a.listShown(tracks)
 	var foot []func(c *ui.Context)
 	if len(shown) == 0 && len(tracks) > 0 {
-		foot = append(foot, func(c *ui.Context) { a.empty(c, "没有匹配的歌曲") })
+		message := "没有匹配的歌曲"
+		if a.route.page == pageBilibili && a.route.query != "" {
+			message = "没有匹配的视频"
+		}
+		foot = append(foot, func(c *ui.Context) { a.empty(c, message) })
 	}
 	foot = append(foot, footer...)
 	groups := a.plView.groups
@@ -661,6 +666,13 @@ func (a *app) listTools(c *ui.Context, tracks, shown []netease.Track) {
 		if strings.TrimSpace(v.query) != "" {
 			line = fmt.Sprintf("找到 %d 首", len(shown))
 		}
+		video := a.route.page == pageBilibili && a.route.query != ""
+		if video {
+			line = fmt.Sprintf("已加载 %d 个视频", len(tracks))
+			if strings.TrimSpace(v.query) != "" {
+				line = fmt.Sprintf("匹配 %d 个视频", len(shown))
+			}
+		}
 		count := ui.Text(c, line).FontSize(12.5).TextColor(p.muted).Grow(1).Shrink(1).MinWidth(0).SingleLine()
 		if a.orderable(tracks) != nil {
 			count.Tooltip("拖动歌曲可调整顺序")
@@ -675,7 +687,11 @@ func (a *app) listTools(c *ui.Context, tracks, shown []netease.Track) {
 		if pg := a.route.page; !a.route.isSongSearch() && pg != pagePlaylist && pg != pageWhalePlaylist && pg != pageQQPlaylist && pg != pageDownloads && pg != pageLocal {
 			a.batchEntry(c)
 		}
-		field := ui.Row(c).Width(210).Height(32).PaddingX(12).Gap(7).Radius(999).AlignItems(ui.Center)
+		fieldWidth := float32(210)
+		if video && a.pageWidth(c) < 680 {
+			fieldWidth = 138
+		}
+		field := ui.Row(c).Width(fieldWidth).Height(32).PaddingX(12).Gap(7).Radius(999).AlignItems(ui.Center)
 		if c.Focused(a.filterBox) {
 			field.Background(p.bg).Shadow(0, 0, 0, 3, p.accent.Alpha(0.25)).Border(1, p.accent.Alpha(0.6))
 		} else {
@@ -696,7 +712,11 @@ func (a *app) listTools(c *ui.Context, tracks, shown []netease.Track) {
 		}
 		sort.Background(sort.AnimateColor("bg", bg, ui.Animation{Duration: 100 * time.Millisecond}))
 		sort.Children(func() {
-			ui.Text(c, plSorts[v.sort]).FontSize(12.5).SingleLine()
+			label := plSorts[v.sort]
+			if video {
+				label = videoOrders[a.bili.searchOrder]
+			}
+			ui.Text(c, label).FontSize(12.5).SingleLine()
 			ui.Icon(c, iconDown).Size(12, 12).TextColor(p.muted)
 		})
 		if len(v.all) > 1 {
@@ -706,6 +726,21 @@ func (a *app) listTools(c *ui.Context, tracks, shown []netease.Track) {
 			}
 		}
 		if sort.Clicked() {
+			if video {
+				query := a.route.query
+				acts := make([]menuAction, len(videoOrders))
+				for i, label := range videoOrders {
+					acts[i] = menuAction{label: label, checked: i == a.bili.searchOrder, do: func() {
+						if a.route.page == pageBilibili && a.route.query == query && i != a.bili.searchOrder {
+							a.bili.searchOrder = i
+							a.searchBili(query, false)
+							a.trackList.ScrollTo(0, ui.Start)
+						}
+					}}
+				}
+				a.menuBelow(sort, false, [][]menuAction{acts}, nil)
+				return
+			}
 			acts := make([]menuAction, len(plSorts))
 			for i, label := range plSorts {
 				acts[i] = menuAction{label: label, checked: i == v.sort, do: func() { v.sort = i }}

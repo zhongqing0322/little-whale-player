@@ -49,6 +49,10 @@ func (a *app) sampleWhaleListening() {
 		return
 	}
 	t := a.pl.Current()
+	if t != nil && t.Provider == "bilibili" {
+		a.initBili()
+	}
+	a.sampleBiliHistory(t)
 	if t == nil || w.stats == nil {
 		w.sample = whaleSample{}
 		w.lastRecent = ""
@@ -64,8 +68,6 @@ func (a *app) sampleWhaleListening() {
 	}
 	source, id := whale.SourceNetease, "netease:"+strconv.FormatInt(t.ID, 10)
 	if t.Provider == "bilibili" {
-		source, id = whale.SourceBilibili, t.BiliBVID+":"+strconv.FormatInt(t.BiliCID, 10)
-	} else if t.Provider == "bilibili" {
 		source, id = whale.SourceBilibili, t.BiliBVID+":"+strconv.FormatInt(t.BiliCID, 10)
 	}
 	if t.QQID != 0 {

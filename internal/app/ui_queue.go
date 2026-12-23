@@ -128,7 +128,7 @@ func (a *app) queueRows(c *ui.Context, list *ui.ListState, at *int, look queueLo
 		row.Background(row.AnimateColor("bg", bg, motionHover))
 		// In a room, what cannot be shared is skipped there (#185).
 		apart := a.inTogether() && !shareable(tr)
-		if !tr.Playable() || apart {
+		if !a.rowPlayable(tr) || apart {
 			row.Opacity(0.4)
 		}
 		row.Children(func() {
@@ -138,7 +138,12 @@ func (a *app) queueRows(c *ui.Context, list *ui.ListState, at *int, look queueLo
 				if playing && !look.dark {
 					name.TextColor(a.pal.accent)
 				}
-				a.artistLinks(c, tr, look.artist, look.text).FontSize(12.5).SingleLine()
+				ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
+					if tr.QQID != 0 {
+						a.trackAvailabilityBadge(c, tr)
+					}
+					a.artistLinks(c, tr, look.artist, look.text).FontSize(12.5).SingleLine().Shrink(1).MinWidth(0)
+				})
 			})
 			if apart {
 				ui.Text(c.Key("apart"), "不能共享").FontSize(10.5).Padding(2, 8).Radius(999).Background(look.hover).TextColor(look.time).Shrink(0)
@@ -154,6 +159,10 @@ func (a *app) queueRows(c *ui.Context, list *ui.ListState, at *int, look queueLo
 			})
 		})
 		if row.Clicked() && !playing {
+			if a.qqBlocked(tr) {
+				a.say("qq-unavailable", "QQ 音乐当前账号暂不可播放这首歌")
+				return
+			}
 			if tr.Playable() {
 				pl.Jump(i)
 			} else {

@@ -25,8 +25,10 @@ type qqLib struct {
 	openPrivate               bool
 	daily                     qqDailyRecommendations
 	likes                     map[int64]*qqLikeState
+	membership                qqmusic.Membership
 	availability              map[int64]qqAvailability
 	query, resultError        string
+	searchRoute               route
 	searchMode, searching     bool
 	result                    []netease.Track
 	searchOffset, searchTotal int
@@ -324,6 +326,10 @@ func (a *app) openQQSearchKind(query string, kind netease.SearchType) {
 var searchQQResults = qqmusic.SearchPageSource
 
 func (a *app) searchQQ(query string, more bool) {
+	a.fetchQQSearch(route{page: pageQQ, query: query, kind: qqSearchKind(a.route.kind)}, more)
+}
+func (a *app) fetchQQSearch(r route, more bool) {
+	query := r.query
 	l := &a.qql
 	if more && l.searching {
 		return
@@ -331,12 +337,13 @@ func (a *app) searchQQ(query string, more bool) {
 	l.searchVersion++
 	version := l.searchVersion
 	if !more {
+		l.searchRoute = r
 		l.result, l.qqResults, l.searchLoaded = nil, qqmusic.SearchResult{}, false
 		l.searchOffset, l.searchTotal, l.searchSource = 0, 0, qqmusic.SearchAuto
 	}
 	offset, source := l.searchOffset, l.searchSource
-	kind := qqmusic.SearchType(qqSearchKind(a.route.kind))
-	l.searchMode, l.searching, l.resultError = true, true, ""
+	kind := qqmusic.SearchType(qqSearchKind(r.kind))
+	l.searchMode, l.searching, l.resultError = a.route.page == pageQQ && a.route.query != "", true, ""
 	go func() {
 		data, err := searchQQResults(query, kind, 20, offset, source)
 		a.post(func() {

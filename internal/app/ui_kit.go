@@ -585,6 +585,20 @@ func (a *app) pageFoot(c *ui.Context, pg *paged, next func()) {
 	foot.Children(func() {
 		switch {
 		case pg.loading:
+			if a.route.page == pageBilibili && a.motion == motionFull {
+				ui.Box(c.Key("loading-dots")).Size(30, 10).Label("正在加载").Draw(func(p *ui.Painter, r ui.Rect) {
+					p.AnimationFrame()
+					phase := int(p.Now().UnixMilli() / 180 % 3)
+					for i := 0; i < 3; i++ {
+						alpha := float32(.3)
+						if i == phase {
+							alpha = 1
+						}
+						p.Fill(ui.Rect{X: r.X + float32(2+i*10), Y: r.Y + 2, W: 6, H: 6}, a.pal.accent.Alpha(alpha), 3)
+					}
+				})
+				return
+			}
 			ui.Text(c, "正在加载…").FontSize(12.5).TextColor(a.pal.muted)
 		case pg.err != "":
 			ui.Text(c, pg.err).FontSize(12.5).TextColor(a.pal.muted)

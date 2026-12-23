@@ -156,14 +156,25 @@ func TestWBISigningAndHTMLTitles(t *testing.T) {
 			if r.URL.Query().Get("w_rid") == "" {
 				t.Error("unsigned search")
 			}
-			data = map[string]any{"numResults": 1, "result": []any{map[string]string{"bvid": "BV1GJ411x7h7", "title": "<em>hello</em> &amp; world", "pic": "//i.example/cover.jpg"}}}
+			if r.URL.Query().Get("page") == "2" && r.URL.Query().Get("order") != "pubdate" {
+				t.Error("missing video order")
+			}
+			data = map[string]any{"numResults": 1, "result": []any{map[string]any{"play": 12345, "pubdate": 1700000000, "bvid": "BV1GJ411x7h7", "title": "<em>hello</em> &amp; world", "pic": "//i.example/cover.jpg"}}}
 		}
 		json.NewEncoder(w).Encode(map[string]any{"code": code, "data": data})
 	}))
 	defer srv.Close()
 	c := New()
 	c.API = srv.URL
+	c.requestInterval = 0
+	if _, err := c.Account(context.Background()); err == nil {
+		t.Fatal("signed out response accepted as login")
+	}
 	got, total, err := c.Search(context.Background(), "hello", 1)
+	ordered, _, orderErr := c.SearchOrdered(context.Background(), "hello", 2, "pubdate")
+	if orderErr != nil || len(ordered) != 1 || ordered[0].Views != 12345 || ordered[0].Published != 1700000000 {
+		t.Fatalf("video fields: %v %v", ordered, orderErr)
+	}
 	if err != nil || total != 1 || got[0].Title != "hello & world" || !strings.HasPrefix(got[0].Cover, "https://") {
 		t.Fatalf("search: %v %v", got, err)
 	}

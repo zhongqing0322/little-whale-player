@@ -57,6 +57,9 @@ const markExplicit = 1 << 20
 func (al *Album) Explicit() bool { return al.Mark&markExplicit != 0 }
 
 type Track struct {
+	BiliViews     int64 `json:"-"`
+	BiliPublished int64 `json:"-"`
+
 	Provider       string   `json:"provider,omitempty"`
 	BiliBVID       string   `json:"biliBvid,omitempty"`
 	BiliCID        int64    `json:"biliCid,omitempty"`
@@ -581,8 +584,11 @@ func (e *StreamError) Unwrap() error { return e.Cause }
 
 // Stream is where a track streams from, and what it is.
 type Stream struct {
-	URL     string            `json:"-"`
-	Headers map[string]string `json:"-"`
+	BiliAID  int64             `json:"biliAid,omitempty"`
+	BiliCID  int64             `json:"biliCid,omitempty"`
+	BiliBVID string            `json:"biliBvid,omitempty"`
+	URL      string            `json:"-"`
+	Headers  map[string]string `json:"-"`
 	// Path is the file the song plays from, a downloaded or the
 	// listener's own, or "" for a stream of NetEase's.
 	Path string `json:"-"`

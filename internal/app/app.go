@@ -244,14 +244,15 @@ type app struct {
 	albumsCollapsed               bool
 	mineView                      mineView // the search on the listener's page, and the kinds opened on it
 
-	query        string
-	searchBox    ui.Handle
-	filterBox    ui.Handle             // the search among a playlist's songs
-	searches     map[route]*searchData // the results of each search, by its page
-	pageSeen     map[route]time.Time   // when each page kept loaded last showed (trimPageCaches)
-	searched     route                 // the search last shown, which the sidebar goes back to
-	suggestions  suggestState          // what the search field's query may be after
-	suggestShown suggestShown          // what the search field's popup showed last, as it goes
+	query         string
+	searchBox     ui.Handle
+	filterBox     ui.Handle             // the search among a playlist's songs
+	searches      map[route]*searchData // the results of each search, by its page
+	pageSeen      map[route]time.Time   // when each page kept loaded last showed (trimPageCaches)
+	lastNetSearch route
+	searched      route        // the search last shown, which the sidebar goes back to
+	suggestions   suggestState // what the search field's query may be after
+	suggestShown  suggestShown // what the search field's popup showed last, as it goes
 
 	songRecognition recognitionView
 	recognized      recognizedSongs
@@ -594,6 +595,8 @@ func Run() (runErr error) {
 		}
 		a.pl = player.New(a.post)
 		a.pl.QQStatus = a.noteQQAvailability
+		a.pl.QQBlocked = a.qqBlocked
+		a.pl.NoPlayable = func() { a.say("queue-unavailable", "没有可继续播放的歌曲") }
 		a.pl.PodcastSpeed = a.settings.PodcastSpeed
 		a.pl.SetEffects(a.currentEffects(), false)
 		a.pl.Quality = func(track netease.Track) string {
@@ -774,6 +777,9 @@ func Run() (runErr error) {
 	a.watchWhaleListening()
 	keep := func() {
 		a.sampleWhaleListening()
+		if a.quitting {
+			a.bili.history.finish()
+		}
 		a.saveWhaleListening()
 		a.settings.Volume = a.volume
 		a.settings.save()

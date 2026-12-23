@@ -20,6 +20,7 @@ import (
 )
 
 type biliMusicState struct {
+	history                 biliHistorySync
 	initialized             bool
 	client                  *bilibili.Client
 	profile                 bilibili.Profile
@@ -35,6 +36,8 @@ type biliMusicState struct {
 	searching, searchLoaded bool
 	searchErr               string
 	searchPage, total       int
+	searchQuery             string
+	searchOrder             int
 	searchVersion           uint64
 	openID                  int64
 	openName, openCover     string
@@ -189,6 +192,7 @@ func (a *app) openBiliLogin() {
 					if l.login.gen != gen || !l.login.open {
 						return
 					}
+					l.history.stop()
 					l.client.Restore(client.Session())
 					l.profile = profile
 					l.login.open = false
@@ -293,6 +297,8 @@ func (a *app) signOutBili() {
 	l.request++
 	l.accountVersion++
 	l.searchVersion++
+	l.searchQuery = ""
+	l.history.stop()
 	l.client.Logout()
 	l.profile = bilibili.Profile{}
 	l.favorite = biliFavoriteState{}
@@ -497,7 +503,7 @@ func biliTracks(videos []bilibili.SearchVideo) []netease.Track {
 			n, _ := strconv.ParseInt(strings.TrimSpace(part), 10, 64)
 			seconds = seconds*60 + n
 		}
-		out = append(out, netease.Track{ID: whale.ID("bilibili:" + key), Provider: "bilibili", BiliBVID: id, Name: v.Title, Artists: []netease.Artist{{Name: v.Artist}}, Album: netease.Album{PicURL: v.Cover}, Duration: seconds * 1000})
+		out = append(out, netease.Track{ID: whale.ID("bilibili:" + key), Provider: "bilibili", BiliBVID: id, BiliViews: v.Views, BiliPublished: v.Published, Name: v.Title, Artists: []netease.Artist{{Name: v.Artist}}, Album: netease.Album{PicURL: v.Cover}, Duration: seconds * 1000})
 	}
 	return out
 }
@@ -546,10 +552,15 @@ func (a *app) searchBili(query string, more bool) {
 	l.searching = true
 	l.searchErr = ""
 	if !more {
+		if query != l.searchQuery {
+			l.searchOrder = 0
+		}
+		l.searchQuery = query
 		l.search = nil
 		l.searchPage = 0
 		l.searchLoaded = false
 	}
+	order := []string{"", "click", "pubdate"}[l.searchOrder]
 	page := l.searchPage + 1
 	client := l.client
 	go func() {
@@ -564,7 +575,7 @@ func (a *app) searchBili(query string, more bool) {
 				total = 1
 			}
 		} else {
-			videos, total, err = client.Search(context.Background(), query, page)
+			videos, total, err = client.SearchOrdered(context.Background(), query, page, order)
 		}
 		a.post(func() {
 			if version != l.searchVersion {
@@ -575,9 +586,19 @@ func (a *app) searchBili(query string, more bool) {
 				l.searchErr = err.Error()
 				return
 			}
-			l.search = append(l.search, biliTracks(videos)...)
-			l.searchPage, l.total, l.searchLoaded = page, total, true
-			if len(videos) == 0 {
+			seen := make(map[int64]bool, len(l.search))
+			for _, track := range l.search {
+				seen[track.ID] = true
+			}
+			before := len(l.search)
+			for _, track := range biliTracks(videos) {
+				if !seen[track.ID] {
+					l.search = append(l.search, track)
+					seen[track.ID] = true
+				}
+			}
+			l.searchPage, l.total, l.searchLoaded = page, max(total, len(l.search)), true
+			if len(l.search) == before {
 				l.total = len(l.search)
 			}
 		})
@@ -587,19 +608,15 @@ func (a *app) biliPage(c *ui.Context) {
 	a.initBili()
 	l := &a.bili
 	if a.route.query != "" {
-		a.toolRows(c, l.search, true, func(c *ui.Context) { a.searchControls(c, a.route, l.searchLoaded, len(l.search) > 0, l.total) }, func(c *ui.Context) {
-			if l.searchErr != "" {
-				ui.Text(c, l.searchErr).TextColor(a.pal.muted)
-				if ui.Button(c, "重试").Clicked() {
-					a.searchBili(a.route.query, false)
-				}
-			} else if l.searching {
-				ui.Text(c, "正在搜索 bilibili…").TextColor(a.pal.muted)
-			} else if len(l.search) < l.total {
-				if ui.Button(c, "加载更多").Clicked() {
-					a.searchBili(a.route.query, true)
-				}
-			} else if len(l.search) == 0 && l.searchLoaded {
+		r := a.route
+		a.toolRows(c, l.search, true, func(c *ui.Context) { a.searchControls(c, r, l.searchLoaded, len(l.search) > 0, l.total) }, func(c *ui.Context) {
+			if a.route != r || l.searchQuery != r.query {
+				return
+			}
+			pg := paged{loaded: l.searchLoaded, loading: l.searching, err: l.searchErr, more: l.searchLoaded && len(l.search) < l.total}
+			if pg.loading || pg.more || pg.err != "" {
+				a.pageFoot(c, &pg, func() { a.searchBili(r.query, l.searchPage > 0) })
+			} else if pg.loaded && len(l.search) == 0 {
 				a.empty(c, "没有找到相关视频")
 			}
 		})

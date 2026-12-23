@@ -99,7 +99,7 @@ func (a *app) trimPageCaches() {
 		return showing(pagePodcast, id) || d != nil && (d.loading || d.page.loading)
 	})
 	trimMap(a.searches, maxCachedSearches, func(r route) time.Time { return a.pageSeen[r] }, func(r route, d *searchData) bool {
-		return r == a.route || r == a.searched || d != nil && d.page.loading
+		return r == a.route || r == a.searched || r == a.lastNetSearch || d != nil && d.page.loading
 	})
 	// And what was seen of the pages let go.
 	for r := range a.pageSeen {

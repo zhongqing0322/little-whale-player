@@ -273,7 +273,7 @@ func (a *app) miniQueueRow(c *ui.Context, tr *netease.Track, i int, playing bool
 	}
 	row.Background(row.AnimateColor("bg", bg, motionHover))
 	a.pressPose(row, 0.99)
-	if !tr.Playable() {
+	if !a.rowPlayable(tr) {
 		row.Opacity(0.4)
 	}
 	row.Children(func() {
@@ -291,6 +291,10 @@ func (a *app) miniQueueRow(c *ui.Context, tr *netease.Track, i int, playing bool
 		}
 	})
 	if row.Clicked() && !playing {
+		if a.qqBlocked(tr) {
+			a.say("qq-unavailable", "QQ 音乐当前账号暂不可播放这首歌")
+			return
+		}
 		if tr.Playable() {
 			a.pl.Jump(i)
 		} else {

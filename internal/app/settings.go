@@ -368,6 +368,7 @@ type settings struct {
 	// 本地音乐 page lists and watches.
 	LocalFolders []string `json:"localFolders,omitempty"`
 	// SearchHistory keeps submitted keywords, most recent first.
+	SearchSource  string   `json:"searchSource,omitempty"`
 	SearchHistory []string `json:"searchHistory,omitempty"`
 	// RecognizeMic has songs recognized (听歌识曲) from the microphone rather
 	// than from what the computer plays.

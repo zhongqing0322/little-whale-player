@@ -379,7 +379,7 @@ func (p *Player) nearEnd(left time.Duration) {
 		return
 	}
 	at := p.nextPosition()
-	if at < 0 || p.StopAfterSong || p.Again() {
+	if at < 0 || p.StopAfterSong || p.Again() || p.blockedQQ(at) {
 		return
 	}
 	smart := p.smart() && p.track.ProgramID == 0 && p.Duration() >= smartLeast

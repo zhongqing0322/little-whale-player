@@ -9,11 +9,7 @@ import (
 	"netease-music-mygo/internal/netease"
 )
 
-// searchResults and searchSuggest search NetEase; tests replace them.
-var (
-	searchResults = netease.SearchPage
-	searchSuggest = netease.SearchSuggest
-)
+var searchResults = netease.SearchPage
 
 // searchLimit is how many results load at a time.
 const searchLimit = 60
@@ -47,11 +43,20 @@ func (a *app) search(q string) {
 	if kind == 0 {
 		kind = netease.SearchSongs
 	}
-	if a.searched.page == pageQQ {
+	source := a.searched.page
+	if a.searched.query == "" {
+		switch a.settings.SearchSource {
+		case "qq":
+			source = pageQQ
+		case "bilibili":
+			source = pageBilibili
+		}
+	}
+	if source == pageQQ {
 		a.openQQSearchKind(q, kind)
 		return
 	}
-	if a.searched.page == pageBilibili {
+	if source == pageBilibili {
 		a.openBiliSearch(q)
 		return
 	}
@@ -215,6 +220,12 @@ func (a *app) searchControls(c *ui.Context, r route, loaded, songs bool, total i
 	if loaded {
 		sub = fmt.Sprintf("搜索 · 找到 %d %s", total, kinds[at].unit)
 	}
+	if bili {
+		sub = "bilibili · 视频搜索"
+		if loaded {
+			sub = fmt.Sprintf("bilibili · 找到 %d 个视频", total)
+		}
+	}
 	a.heading(c, "“"+r.query+"”", sub)
 	ui.Row(c.Key("search-source-row")).Height(30).AlignItems(ui.Center).Margin(0, 0, 10, 0).Children(func() {
 		source := 0
@@ -228,9 +239,17 @@ func (a *app) searchControls(c *ui.Context, r route, loaded, songs bool, total i
 			if source == 2 {
 				a.openBiliSearch(r.query)
 			} else if source == 1 {
-				a.openQQSearchKind(r.query, r.kind)
+				kind := qqSearchKind(r.kind)
+				if a.qql.searchRoute.query == r.query {
+					kind = a.qql.searchRoute.kind
+				}
+				a.openQQSearchKind(r.query, kind)
 			} else {
-				a.searchFor(route{page: pageSearch, query: r.query, kind: qqSearchKind(r.kind)})
+				target := route{page: pageSearch, query: r.query, kind: qqSearchKind(r.kind)}
+				if a.lastNetSearch.query == r.query {
+					target = a.lastNetSearch
+				}
+				a.searchFor(target)
 			}
 			return
 		}
@@ -242,6 +261,9 @@ func (a *app) searchControls(c *ui.Context, r route, loaded, songs bool, total i
 		labels := make([]string, len(kinds))
 		for i, k := range kinds {
 			labels[i] = k.label
+		}
+		if bili {
+			labels[0] = "视频"
 		}
 		if a.segmentedNamed(c.Key("kind"), "搜索类型", &at, labels...) {
 			r.kind = kinds[at].kind
