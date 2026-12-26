@@ -2,6 +2,7 @@ package app
 
 import (
 	"bytes"
+	"context"
 	"image"
 	_ "image/jpeg"
 	_ "image/png"
@@ -24,12 +25,14 @@ type qqLogin struct {
 	key  string
 	img  *ui.Bitmap
 	// step is where the scan is: 0 waiting, 1 scanned, 2 signed in.
-	step     int
-	nickname string
-	avatar   string
-	err      string
-	gen      int
-	busy     bool
+	step         int
+	nickname     string
+	avatar       string
+	err          string
+	gen          int
+	busy         bool
+	verified     bool
+	verifyCancel context.CancelFunc
 }
 
 // qqSignedIn tells whether QQ Music's session was restored or made here.
@@ -40,6 +43,10 @@ var qqName string
 
 // openQQLogin asks QQ Music for a code and polls it until it is scanned.
 func (a *app) openQQLogin() {
+	if a.qq.verifyCancel != nil {
+		a.qq.verifyCancel()
+		a.qql.invalidateLibrary(true)
+	}
 	a.qq = qqLogin{open: true, gen: a.qq.gen + 1}
 	gen := a.qq.gen
 	go func() {
@@ -79,8 +86,12 @@ func (a *app) pollQQ(key string, gen int) {
 	for i := 0; i < 90; i++ {
 		time.Sleep(2 * time.Second)
 		code, _, nickname, avatar, err := qqmusic.QRCheck(key)
-		done := false
+		// post() queues a window update; never inspect a bool that a
+		// different goroutine has not set yet or poll a finished QR again.
+		handled := make(chan bool, 1)
 		a.post(func() {
+			done := false
+			defer func() { handled <- done }()
 			if gen != a.qq.gen {
 				done = true
 				return
@@ -89,47 +100,39 @@ func (a *app) pollQQ(key string, gen int) {
 			case err != nil:
 				a.qq.err = qqmusic.LoginErrorMessage(err)
 				done = true
-			case code == 803:
+			case code == qqmusic.QRConfirmed:
 				a.qql.availability = nil
 				a.qql.membership = qqmusic.MembershipUnknown
 				a.qq.step = 2
+				a.qq.verified = false
 				if nickname != "" {
 					a.qq.nickname = nickname
 				}
 				a.qq.avatar = avatar
-				qqName = a.qq.nickname
-				if qqName == "" {
-					qqName = "QQ 音乐用户"
-				}
-				a.qq.busy = true
-				go func() {
-					if err := qqmusic.SaveSession(); err != nil {
-						log.Printf("qq: 会话保存失败：%v", err)
-					}
-					profile, _ := qqmusic.Account()
-					a.post(func() {
-						if gen != a.qq.gen {
-							return
-						}
-						a.qq.busy = false
-						if profile != nil {
-							a.applyQQProfile(profile)
-						}
-					})
-				}()
+				// Provider confirmed the scan. The nickname is provisional
+				// until the one account validation worker finishes.
+				qqName = a.qq.qqDisplayName()
+				a.verifyQQAuthorization(gen)
 				done = true
-			case code == 802:
+			case code == qqmusic.QRScanned:
 				a.qq.step = 1
-			case code == 800 || code == 801:
-				// Still waiting: 801, or a code just made.
+			case code == qqmusic.QRExpired || code == qqmusic.QRWaiting:
+				// The provider is still waiting.
 			default:
-				if code != 0 && code != 801 {
+				if code != 0 && code != qqmusic.QRWaiting {
 					a.qq.err = "二维码已失效，请刷新"
 					done = true
 				}
 			}
 		})
-		if done {
+		select {
+		case done := <-handled:
+			if done {
+				return
+			}
+		case <-time.After(8 * time.Second):
+			// The window was closed or its callback stopped. Do not
+			// keep asking the provider about an abandoned QR.
 			return
 		}
 	}
@@ -141,10 +144,14 @@ func (a *app) askQQSignOut() {
 }
 
 func (a *app) signOutQQ() {
-	private := a.qql.openPrivate
+	private := a.qql.openPrivate || a.currentPersonalOnlinePlaylist(browseQQ)
 	if a.pl.Radio() == qqFMRadio || a.radioStarting == qqFMRadio {
 		a.exitRadio()
 	}
+	if a.qq.verifyCancel != nil {
+		a.qq.verifyCancel()
+	}
+	a.qql.invalidateLibrary(true)
 	if a.qql.readCancel != nil {
 		a.qql.readCancel()
 	}
@@ -172,8 +179,12 @@ func (a *app) qqLoginDialog(c *ui.Context) {
 		panel.Width(340).Padding(28, 28, 26, 28).Gap(6).AlignItems(ui.Center)
 		title, sub := "登录 QQ 音乐", "用手机 QQ 或微信扫一扫"
 		switch {
-		case q.step == 2:
+		case q.step == 2 && q.busy:
+			title, sub = "扫码已确认", "正在验证 QQ 音乐账号，请稍候…"
+		case q.step == 2 && q.verified:
 			title, sub = "登录成功", "欢迎回来，"+q.qqDisplayName()
+		case q.step == 2:
+			title, sub = "账号验证未完成", q.err
 		case q.err != "":
 			sub = q.err
 		case q.step == 1:
@@ -194,7 +205,11 @@ func (a *app) qqLoginDialog(c *ui.Context) {
 			}
 			ui.Column(c).Absolute().Top(0).Left(0).Right(0).Bottom(0).Center().Gap(10).Children(func() {
 				if q.err != "" {
-					if pillButton(c.Key("qq-refresh"), iconRefresh, "刷新二维码", p.accent, p.onAccent).Clicked() {
+					if q.step == 2 && !a.qql.libraryNeedsLogin {
+						if pillButton(c.Key("qq-verify-retry"), iconRefresh, "重试验证", p.accent, p.onAccent).Clicked() {
+							a.verifyQQAuthorization(q.gen)
+						}
+					} else if pillButton(c.Key("qq-refresh"), iconRefresh, "刷新二维码", p.accent, p.onAccent).Clicked() {
 						a.openQQLogin()
 					}
 				}
@@ -223,7 +238,7 @@ func (a *app) qqRestore() {
 		}()
 		return
 	}
-	if isolatedProfile {
+	if !providerSessionRestoreAllowed() {
 		return
 	}
 	gen := a.qq.gen
@@ -232,7 +247,9 @@ func (a *app) qqRestore() {
 		if err != nil || !ok {
 			return
 		}
-		profile, err := qqmusic.Account()
+		ctx, cancel := context.WithTimeout(context.Background(), qqVerifyDeadline)
+		defer cancel()
+		profile, err := qqmusic.AccountContext(ctx)
 		if err != nil || profile == nil {
 			return
 		}
@@ -252,6 +269,10 @@ func (a *app) applyQQProfile(profile *qqmusic.Profile) {
 		a.qq.avatar = profile.AvatarURL
 	}
 	if a.qql.uid != profile.UserID {
+		wasPersonal := a.qql.uid != 0 && a.currentPersonalOnlinePlaylist(browseQQ)
+		// Changing identity invalidates every earlier collection ticket,
+		// and MUST release its loading gate before advancing the version.
+		a.qql.invalidateLibrary(true)
 		if a.qql.readCancel != nil {
 			a.qql.readCancel()
 		}
@@ -280,12 +301,20 @@ func (a *app) applyQQProfile(profile *qqmusic.Profile) {
 		a.qql.home = qqHomeBrowse{deck: qqDiscovery{tab: a.qql.home.deck.tab}}
 		a.qql.collection, a.qql.artist = nil, nil
 		a.qql.uid = profile.UserID
-		if a.win != nil && a.route.page == pageQQPlaylist {
+		if wasPersonal {
+			a.qql.tracks, a.qql.tracksIn = nil, false
+			a.show(browseLanding(browseQQ))
+		} else if a.win != nil && a.route.page == pageQQPlaylist {
 			a.qql.tracks, a.qql.tracksIn = nil, false
 			a.startQQPlaylist(qqmusic.Playlist{ID: a.route.id, Name: "QQ 音乐歌单"}, true)
 		}
 	}
 	qqName = a.qq.qqDisplayName()
+	a.qq.verified = true
+	if a.qq.step == 2 {
+		a.qq.err = ""
+	}
+	a.qql.libraryNeedsLogin = false
 	if a.pl.Radio() == qqFMRadio {
 		a.pl.AttachRadio(qqFMRadio, a.qqFMFeed(false))
 	}

@@ -9,45 +9,74 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// What the sidebar lists is the listener's to choose: which of its entries
-// and its groups of playlists show, in what order, and which groups start
-// folded (viewers asked to hide 播客 or 云盘, and to fold 我的歌单, 1.3.x).
-// 为你推荐 always shows, where the app starts. They are changed from the
-// settings (首页与侧栏 → 侧边栏), or from the sidebar's own menu: a right
-// press on an entry, a group's title, or nothing.
-
-// A sideItem is an entry of the sidebar, or a group of playlists in it.
+// The listener customizes the second-level book directory by provider.
+// Primary sources, search, statistics, and application actions are fixed.
+// The same saved second-level preferences drive both browsing modes.
 type sideItem struct {
 	id, label string
 	icon      *ui.SVG
-	group     bool // a group of playlists, under a title that folds it
-	fixed     bool // always shown
+	source    browseSource
+	group     bool
+	fixed     bool
 }
 
-// sideItems are what the sidebar can list, in the order it lists them
-// unless the listener chose another.
+// IDs stay compatible with earlier settings files. Their default order
+// within each source is the existing shared book order, not the flat
+// sidebar of the pre-book application.
 var sideItems = []sideItem{
-	// 小鲸鱼播放器's own music first: the songs its profile holds, the
-	// playlists kept there, and what it counted (whale_state.go).
-	{id: "whale-local", label: "本地音乐", icon: iconLibrary},
-	{id: "whale-favorites", label: "我喜欢的音乐", icon: iconHeart},
-	{id: "whale-recent", label: "最近播放", icon: iconHistory},
-	{id: "whale-lists", label: "本地歌单", icon: iconNote, group: true},
-	{id: "whale-stats", label: "统计", icon: iconCharts},
-	{id: "bilibili-folders", label: "bilibili · 收藏夹", icon: iconNote, group: true},
-	{id: "qq-mine", label: "QQ 音乐 · 我的歌单", icon: iconNote, group: true},
-	{id: "qq-saved", label: "QQ 音乐 · 收藏歌单", icon: iconNote, group: true},
-	{id: "home", label: "为你推荐", icon: iconHome},
-	{id: "fm", label: "私人 FM", icon: iconRadio},
-	{id: "charts", label: "排行榜", icon: iconCharts},
-	{id: "podcasts", label: "播客", icon: iconPodcast},
-	{id: "downloads", label: "下载歌曲", icon: iconDownload},
-	{id: "local", label: "本地文件夹", icon: iconFolder},
-	{id: "recent", label: "本机播放记录", icon: iconHistory},
-	{id: "cloud", label: "我的音乐云盘", icon: iconCloud},
-	{id: "mine", label: "网易云 · 我的歌单", icon: iconNote, group: true},
-	{id: "saved", label: "网易云 · 收藏歌单", icon: iconNote, group: true},
-	{id: "albums", label: "我的专辑", icon: iconAlbum, group: true},
+	{id: "whale-local", label: "全部歌曲", icon: iconNote, source: browseLocal},
+	{id: "whale-favorites", label: "我喜欢的音乐", icon: iconHeart, source: browseLocal},
+	{id: "whale-recent", label: "最近播放", icon: iconHistory, source: browseLocal},
+	{id: "recent", label: "本机播放记录", icon: iconHistory, source: browseLocal},
+	{id: "downloads", label: "下载歌曲", icon: iconDownload, source: browseLocal},
+	{id: "local", label: "本地文件夹", icon: iconFolder, source: browseLocal},
+	{id: "whale-lists", label: "本地歌单", icon: iconNote, source: browseLocal, group: true},
+	// Old saved IDs remain readable, but statistics now has one fixed
+	// primary button and cannot be hidden/reordered as a directory row.
+	{id: "whale-stats", label: "统计", icon: iconCharts, source: browseLocal, fixed: true},
+	{id: "bilibili-folders", label: "bilibili · 收藏夹", icon: iconNote, source: browseBilibili, group: true},
+	{id: "qq-mine", label: "QQ 音乐 · 我的歌单", icon: iconNote, source: browseQQ, group: true},
+	{id: "qq-saved", label: "QQ 音乐 · 收藏歌单", icon: iconNote, source: browseQQ, group: true},
+	{id: "home", label: "为你推荐", icon: iconHome, source: browseNetease},
+	{id: "charts", label: "排行榜", icon: iconCharts, source: browseNetease},
+	{id: "fm", label: "私人 FM", icon: iconRadio, source: browseNetease},
+	{id: "podcasts", label: "播客", icon: iconPodcast, source: browseNetease},
+	{id: "cloud", label: "音乐云盘", icon: iconCloud, source: browseNetease},
+	{id: "mine", label: "网易云 · 我的歌单", icon: iconNote, source: browseNetease, group: true},
+	{id: "saved", label: "网易云 · 收藏歌单", icon: iconNote, source: browseNetease, group: true},
+	{id: "albums", label: "我的专辑", icon: iconAlbum, source: browseNetease, group: true},
+}
+
+const bookNavVersion = 1
+
+// Before this version the automatic hidden defaults for these six
+// entries had no effect on the visible book. Keep that visible default
+// on first migration; preserve previously effective and additional
+// hidden preferences. Subsequent explicit choices need no migration.
+func (s *settings) migrateBookNavigation() {
+	if s.BookNavVersion >= bookNavVersion {
+		return
+	}
+	s.SideHidden = slices.DeleteFunc(slices.Clone(s.SideHidden), func(id string) bool {
+		switch id {
+		case "home", "fm", "charts", "cloud", "downloads", "local", "whale-stats":
+			return true
+		}
+		return false
+	})
+	s.BookNavVersion = bookNavVersion
+}
+
+// bookSideIDs is the actual customizable directory, not the old flat list.
+func (s settings) bookSideIDs(src browseSource) []string {
+	var ids []string
+	for _, id := range s.sideOrder() {
+		it, ok := sideItemOf(id)
+		if ok && !it.fixed && it.source == src {
+			ids = append(ids, id)
+		}
+	}
+	return ids
 }
 
 // sideItemOf returns the item of id.
@@ -143,13 +172,23 @@ func (a *app) setSideFolded(id string, folded bool) {
 	a.changed()
 }
 
-// sideReorder keeps shown, the ids of the items shown, as their order,
-// those hidden where they were.
-func (a *app) sideReorder(shown []string) {
+// Reorder only the visible customizable rows of this source. Hidden
+// rows retain their places and another source (or primary control)
+// cannot be moved by a malformed or cross-source drag.
+func (a *app) sideReorder(src browseSource, shown []string) {
+	want := slices.DeleteFunc(a.settings.bookSideIDs(src), func(id string) bool { return !a.settings.sideOn(id) })
+	if len(want) != len(shown) {
+		return
+	}
+	for _, id := range want {
+		if !slices.Contains(shown, id) {
+			return
+		}
+	}
 	order := a.settings.sideOrder()
 	k := 0
 	for i, id := range order {
-		if a.settings.sideOn(id) && k < len(shown) {
+		if slices.Contains(want, id) {
 			order[i] = shown[k]
 			k++
 		}
@@ -232,7 +271,8 @@ func (a *app) sideMenu(label string) [][]menuAction {
 	edit := menuAction{label: "编辑侧栏…", icon: iconSettings, do: a.editSidebar}
 	var it sideItem
 	for _, x := range sideItems {
-		if x.label == label {
+		if x.label == label || x.id == "whale-local" && label == "本地音乐" ||
+			x.id == "cloud" && label == "我的音乐云盘" {
 			it = x
 		}
 	}
@@ -268,6 +308,7 @@ func (a *app) sideMenu(label string) [][]menuAction {
 // list open.
 func (a *app) editSidebar() {
 	a.sideDrawer = true
+	a.sideSort = sideSort{source: browseSourceFor(a.route)}
 	a.openSettingsAt(settingsHome)
 }
 
@@ -275,13 +316,12 @@ func (a *app) editSidebar() {
 func (a *app) sideSummary() string {
 	var hidden []string
 	for _, id := range a.settings.sideOrder() {
-		if !a.settings.sideOn(id) {
-			it, _ := sideItemOf(id)
+		if it, ok := sideItemOf(id); ok && !it.fixed && !a.settings.sideOn(id) {
 			hidden = append(hidden, it.label)
 		}
 	}
 	if len(hidden) == 0 {
-		return "全部显示 · 可以隐藏、调整顺序，或让分组默认收起"
+		return "全部显示 · 按曲库来源隐藏、排序或默认收起分组"
 	}
 	return "已隐藏：" + strings.Join(hidden, "、")
 }
@@ -295,7 +335,12 @@ func (a *app) sideSettings(k *settingsKit) {
 	if open {
 		label = "收起"
 	}
-	k.opens("side-manage", label+"侧栏内容", "侧栏内容", a.sideSummary(), open, func() { a.sideDrawer = !open })
+	k.opens("side-manage", label+"侧栏内容", "二级导航内容", a.sideSummary(), open, func() {
+		a.sideDrawer = !open
+		if a.sideDrawer {
+			a.sideSort = sideSort{source: browseSourceFor(a.route)}
+		}
+	})
 	if k.probe {
 		return
 	}
@@ -306,6 +351,7 @@ func (a *app) sideSettings(k *settingsKit) {
 
 // sideSort is a row of the sidebar's list being dragged to a new place.
 type sideSort struct {
+	source   browseSource
 	id       string
 	dragging bool
 	dy       float32
@@ -318,8 +364,14 @@ type sideSort struct {
 // it again, after the rest. As the calendar's (deckManager).
 func (a *app) sideManager(c *ui.Context, ink paneInk) {
 	s := &a.settings
+	d := &a.sideSort
+	source := int(d.source)
+	if a.segmentedNamed(c.Key("source"), "二级导航来源", &source, "本地", "B站", "QQ音乐", "网易云") {
+		*d = sideSort{source: browseSource(source)}
+	}
+	src := d.source
 	var shown, hidden []string
-	for _, id := range s.sideOrder() {
+	for _, id := range s.bookSideIDs(src) {
 		if s.sideOn(id) {
 			shown = append(shown, id)
 		} else {
@@ -345,7 +397,6 @@ func (a *app) sideManager(c *ui.Context, ink paneInk) {
 	}
 	const rowH, rowGap = float32(52), float32(6)
 	const step = rowH + rowGap
-	d := &a.sideSort
 	if d.dragging && !slices.Contains(shown, d.id) {
 		d.dragging = false
 	}
@@ -373,16 +424,18 @@ func (a *app) sideManager(c *ui.Context, ink paneInk) {
 		dragged := d.dragging && d.id == id
 		if _, dy, ok := r.Dragged(); ok {
 			if !d.dragging || d.id != id {
-				*d = sideSort{id: id, dragging: true}
+				*d = sideSort{source: src, id: id, dragging: true}
 			}
 			d.dy += dy
 			dragged = true
 		}
 		if _, _, ok := r.DragEnded(); ok && d.dragging && d.id == id {
-			if from >= 0 && to != from {
-				moved := slices.Delete(slices.Clone(shown), from, from+1)
-				moved = slices.Insert(moved, to, id)
-				a.sideReorder(moved)
+			start := slices.Index(shown, id)
+			end := max(0, min(len(shown)-1, start+int(math.Round(float64(d.dy/step)))))
+			if start >= 0 && end != start {
+				moved := slices.Delete(slices.Clone(shown), start, start+1)
+				moved = slices.Insert(moved, end, id)
+				a.sideReorder(src, moved)
 			}
 			d.dragging, dragged = false, false
 		}
@@ -420,9 +473,10 @@ func (a *app) sideManager(c *ui.Context, ink paneInk) {
 			}
 		})
 	}
-	ui.Column(c).Gap(6).Children(func() {
-		caption("显示中 · 拖动调整顺序，从上到下就是侧栏的顺序")
-		ui.Box(c.Key("shown")).Height(float32(len(shown))*step - rowGap).Children(func() {
+	ui.Column(c.Key(src)).Gap(6).Children(func() {
+		caption("只调整当前来源的二级导航；一级入口、导入、登录与每日推荐固定")
+		caption("显示中 · 拖动调整此来源的顺序")
+		ui.Box(c.Key("shown")).Height(max(0, float32(len(shown))*step-rowGap)).Children(func() {
 			for i, id := range shown {
 				if !(d.dragging && d.id == id) {
 					row(i, id)
@@ -432,7 +486,9 @@ func (a *app) sideManager(c *ui.Context, ink paneInk) {
 				row(from, d.id)
 			}
 		})
-		a.whalePlaylistOrder(c, ink, caption)
+		if src == browseLocal {
+			a.whalePlaylistOrder(c, ink, caption)
+		}
 		if len(hidden) > 0 {
 			caption("已隐藏")
 			for _, id := range hidden {

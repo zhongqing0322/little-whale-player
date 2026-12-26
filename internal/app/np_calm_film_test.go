@@ -5,7 +5,6 @@ import (
 	"image"
 	"image/draw"
 	"image/png"
-	"math"
 	"os"
 	"path/filepath"
 	"testing"
@@ -18,9 +17,9 @@ import (
 	"netease-music-mygo/internal/netease"
 )
 
-// calmFrames runs Now Playing w×h through calming and waking, a frame each
+// calmFrames runs Still w×h through calming and waking, a frame each
 // 16 ms, and returns where the cover and the title were in each.
-func calmFrames(t *testing.T, w, h int, film string) (covers, titles []ui.Rect) {
+func calmFrames(t *testing.T, w, h int, film string) (linesOut, docks []ui.Rect) {
 	t.Helper()
 	a := newTestApp()
 	a.settings = defaultSettings()
@@ -45,9 +44,15 @@ func calmFrames(t *testing.T, w, h int, film string) (covers, titles []ui.Rect) 
 		for i := 0; i < n; i++ {
 			tt.Advance(32 * time.Millisecond)
 			tt.Frame()
-			r, _ := tt.Find("专辑封面")
-			ti, _ := tt.Find("客客气气 COURTESY")
-			covers, titles = append(covers, r), append(titles, ti)
+			r, ok := tt.Find(lines[0].Text)
+			if !ok || r.W <= 0 || r.H <= 0 {
+				t.Fatalf("centered lyric missing at calm frame %d", i)
+			}
+			dock := a.more.npImmersive.dockBox
+			if dock.W <= 0 || dock.H <= 0 {
+				t.Fatalf("capsule missing at calm frame %d", i)
+			}
+			linesOut, docks = append(linesOut, r), append(docks, dock)
 			if film != "" && i%3 == 0 {
 				img := tt.Image()
 				cp := image.NewRGBA(img.Bounds())
@@ -108,57 +113,24 @@ func checkCalmsSmoothly(t *testing.T, w, h int) {
 	dir := os.Getenv("CALM_FILM")
 	film := ""
 	if dir != "" {
-		film = filepath.Join(dir, fmt.Sprintf("calm-%dx%d.png", w, h))
+		film = filepath.Join(dir, fmt.Sprintf("still-calm-%dx%d.png", w, h))
 	}
-	covers, titles := calmFrames(t, w, h, film)
-	worst, at, what := float32(0), 0, ""
-	// How far each went in all, calming: a step is a jump if it is a
-	// large part of that.
-	travel := func(rs []ui.Rect) float32 {
-		var sum float32
-		for i := 1; i < len(rs); i++ {
-			sum += max(abs32(rs[i].Y-rs[i-1].Y), abs32(rs[i].W-rs[i-1].W))
+	lines, docks := calmFrames(t, w, h, film)
+	if len(lines) < 30 || len(lines) != len(docks) {
+		t.Fatal("missing actual scene frame sequence")
+	}
+	anchor := lines[0]
+	dock := docks[0]
+	for i, r := range lines {
+		if abs32(r.Y-anchor.Y) > 1 || abs32(r.X-anchor.X) > 1 || abs32(r.W-anchor.W) > 1 || abs32(r.H-anchor.H) > 1 {
+			t.Fatalf("centered lyric reflowed while chrome idled/woke at frame %d: %+v vs %+v", i, r, anchor)
 		}
-		return sum / 2 // there and back
-	}
-	limit := max(12, max(travel(covers), travel(titles))/5)
-	for i := 1; i < len(covers); i++ {
-		for _, d := range []struct {
-			name string
-			a, b ui.Rect
-		}{{"cover", covers[i-1], covers[i]}, {"title", titles[i-1], titles[i]}} {
-			if d.name == "title" && covers[0].W < npCardCover {
-				// From the card, the title fades out beside the cover
-				// and in under it, moving while it is not seen.
-				continue
-			}
-			j := max(abs32(d.b.Y-d.a.Y), abs32(d.b.W-d.a.W), abs32(d.b.H-d.a.H))
-			if d.name == "cover" {
-				// The title's x is its marquee's too, which scrolls.
-				j = max(j, abs32(d.b.X-d.a.X))
-			}
-			if j > worst {
-				worst, at, what = j, i, d.name
-			}
+		d := docks[i]
+		if abs32(d.X+d.W/2-float32(w)/2) > 1 || abs32(d.Y+d.H-dock.Y-dock.H) > 1 || d.Y < 0 || d.Y+d.H > float32(h) {
+			t.Fatalf("capsule jumped or escaped its fixed anchor at frame %d: %+v", i, d)
 		}
 	}
-	if os.Getenv("CALM_DUMP") != "" {
-		for i := range covers {
-			if i > 80 && i < 100 || i > 140 && i < 152 {
-				t.Logf("%3d cover %v title %v", i, covers[i], titles[i])
-			}
-		}
-	}
-	first, last := covers[0], covers[len(covers)-31]
-	t.Logf("%dx%d: cover %.0f→%.0f at (%.0f,%.0f)→(%.0f,%.0f); worst step %.1f px (%s, frame %d)",
-		w, h, first.W, last.W, first.X, first.Y, last.X, last.Y, worst, what, at)
-	t.Logf("  limit %.1f px", limit)
-	if worst > limit {
-		t.Errorf("%dx%d: %s jumped %.1f px in one frame (frame %d)", w, h, what, worst, at)
-	}
-	if math.IsNaN(float64(worst)) {
-		t.Fatal("NaN")
-	}
+	t.Logf("%dx%d: %d real frames, no lyric reflow and fixed capsule", w, h, len(lines))
 }
 
 // Resizing the window moves the line sung only as far as the window
@@ -216,8 +188,8 @@ func TestNowPlayingCalmHidesPointerEverywhere(t *testing.T) {
 	npCursor = func() mygo.Point { return mygo.Point{} }
 	defer func() { npCursor = old }()
 	tt := ui.NewTester(a.view, 1200, 800)
-	tt.Frame()
-	r, ok := tt.Find("第 2 句")
+	settle(tt)
+	r, ok := tt.Find("第 1 句")
 	if !ok {
 		t.Fatal("no line")
 	}

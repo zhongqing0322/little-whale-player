@@ -90,12 +90,20 @@ func TestSettingsCategoryNavigation(t *testing.T) {
 	}
 	choose("播放", settingsPlayback)
 	choose("关于", settingsAbout)
-	if tt.HasText("检查更新") {
-		t.Fatal("about exposed an update channel")
+	// Whale owns its updater now. The older upstream application channel
+	// selector must still be absent, while Whale's own release controls
+	// remain discoverable (do not contact the live update endpoint).
+	if tt.HasText("发布渠道") {
+		t.Fatal("about exposed the upstream update channel")
+	}
+	for _, label := range []string{"自动检查更新", "检查新版本", "立即检查", "打开 GitHub"} {
+		if !tt.HasText(label) {
+			t.Fatalf("about lost Whale's own control: %s", label)
+		}
 	}
 	choose("账号与数据", settingsAccount)
 	choose("关于", settingsAbout)
-	if !tt.HasText("小鲸鱼播放器") {
+	if !tt.HasText("Whale") || !tt.HasText("GitHub") {
 		t.Fatal("returning to about did not show the app information")
 	}
 }

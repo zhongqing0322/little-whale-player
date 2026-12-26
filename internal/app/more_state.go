@@ -8,7 +8,11 @@ import (
 
 // moreState holds what 1.2.13's additions keep between frames.
 type moreState struct {
-	npCalm npCalmState // how long Now Playing has been left alone
+	npRequestedPanel int                    // explicit panel to mount after a browse capsule enters Now Playing (tab+1)
+	npCalm           npCalmState            // how long Now Playing has been left alone
+	npStudio         npStudioState          // wide-screen lyrics room, panel and queue
+	npImmersive      npImmersiveChromeState // shared Still playback capsule and companion panel
+	npMinimalHeader  npMinimalHeaderState   // fixed return and proximity-only window controls
 	// queue is the queue's popover over the player bar.
 	queue struct {
 		open bool

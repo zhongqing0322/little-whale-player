@@ -31,9 +31,11 @@ var wallGlide = ui.Animation{Spring: ui.SpringOptions{Duration: 800 * time.Milli
 
 // wallState is the wall as the pointer and the trackpad move it.
 type wallState struct {
-	off   ui.Point // where Draggable rests it
-	pan   ui.Point // where the trackpad moved it, besides
-	shown ui.Point // where Draggable showed it in the last frame
+	grid   bool
+	poster posterState
+	off    ui.Point // where Draggable rests it
+	pan    ui.Point // where the trackpad moved it, besides
+	shown  ui.Point // where Draggable showed it in the last frame
 	// The song the wall last brought into view, 0 until it shows.
 	track int64
 	find  wallFind
@@ -125,11 +127,34 @@ func (a *app) wallPane(c *ui.Context, tr *netease.Track, art *artwork, accent ui
 		})
 	a.wallSong(c, tr, art, top, songH)
 	a.wallBar(c, accent)
-	tabs := npTabsRow(c, w)
-	// Searching, they show with the pointer out of the window too.
+	a.wallTabs(c, w, pointerIn)
+}
+
+func (a *app) wallTabs(c *ui.Context, w float32, pointerIn bool) {
+	tabs := ui.Row(c.Key("legacy-wall-tools")).Absolute().Top(topBar(c) + 3).Left(max(float32(74), npSideX(w))).Height(npTabsHeight).Gap(6).AlignItems(ui.Center)
+	// Explicit old wall retains its own search/grid controls, not the
+	// removed old playback mode tab strip. Keep clear of the new back ring.
 	reveal(tabs, pointerIn || a.wallState.find.open).Children(func() {
-		a.paneTabs(c, tabs)
 		a.wallFindField(c)
+		if !a.wallState.find.open || w >= 960 {
+			label := "方格"
+			if a.wallState.grid {
+				label = "拼贴"
+			}
+			switcher := ui.ButtonBase(c.Key("wall-style")).Height(30).Padding(0, 13).Radius(15).Center().Label("切换到" + label).Tooltip("切换到" + label + "视图")
+			bg := float32(0.10)
+			if switcher.Hovered() {
+				bg = 0.2
+			}
+			switcher.Background(white.Alpha(bg)).Children(func() { ui.Text(c, label).FontWeight(600).FontSize(13).TextColor(white) })
+			if switcher.Clicked() {
+				ws := &a.wallState
+				ws.grid = !ws.grid
+				ws.track = 0
+				ws.find.shown = -1
+				c.Invalidate()
+			}
+		}
 	})
 }
 
@@ -250,7 +275,7 @@ func (a *app) wall(c *ui.Context, y, w, h, top, foot, frost float32) {
 		ws.shown = plane.DragOffset()
 		at := addPoint(ws.shown, ws.pan)
 		// The rows sway while the song plays, and settle while it is paused.
-		swaying := pl.Playing() && !c.Preferences().ReduceMotion
+		swaying := pl.Playing() && a.motion == motionFull && !c.Preferences().ReduceMotion
 		now := c.Now()
 		if swaying {
 			_, turn := rowSwayTarget(0, now)

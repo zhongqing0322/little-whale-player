@@ -474,8 +474,12 @@ func longTime(d time.Duration) string {
 // playing, as a song searched for always does.
 func (a *app) playPicked(tracks []netease.Track, i int) {
 	a.setWhaleQueueSource()
+	tracks = a.annotatePickedLibrary(tracks)
 	if a.settings.ClickAdds {
 		a.pl.PlayNow(tracks[i])
+		if cur := a.pl.Current(); cur != nil && wallLocateKey(cur) == wallLocateKey(&tracks[i]) && tracks[i].LibraryOrigin != nil {
+			a.pl.NoteCurrentLibraryOrigin(tracks[i].LibraryOrigin)
+		}
 		return
 	}
 	if a.heartPick(&tracks[i]) {
@@ -527,6 +531,7 @@ func sameSong(x, y *netease.Track) bool {
 // playList plays tracks from the first that can, shuffled or not.
 func (a *app) playList(tracks []netease.Track, shuffled bool) {
 	a.setWhaleQueueSource()
+	tracks = a.annotatePickedLibrary(tracks)
 	if shuffled {
 		// Shuffled, from any song that plays: not always the first.
 		a.pl.SetMode(player.ModeShuffle)

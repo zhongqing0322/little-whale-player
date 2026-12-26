@@ -33,31 +33,134 @@ var (
 	npClosing = ui.Animation{Duration: 500 * time.Millisecond, Ease: ui.CubicBezier(0.42, 0, 0.12, 1)}
 )
 
+// normalizeNowPlayingPane preserves the listener's real lyric/stage choice
+// across songs and podcasts before choosing the page's surface or transition.
+func (a *app) normalizeNowPlayingPane(tr *netease.Track) {
+	if tr == nil {
+		return
+	}
+	if tr.ProgramID == 0 {
+		if a.npPane == paneComments {
+			a.npComments = true
+		}
+		// Visual style, scene and background are no longer separate old
+		// player routes. Every musical track enters the same visualizer.
+		a.npPane = paneLyrics
+		return
+	}
+	switch a.npPane {
+	case paneProgram:
+	case paneCaptions:
+		if !a.captionsShown() {
+			a.npPane = paneProgram
+		}
+	default:
+		a.npPane = paneProgram
+		if a.captionsOn() {
+			a.npPane = paneCaptions
+		}
+	}
+}
+
+// Still is the same shared lyrics presentation regardless of the underlying
+// classic/poster browsing mode. Legacy stage, wall and podcast panes retain
+// their own layout and controls.
+func (a *app) npImmersiveActive() bool {
+	if a.pl == nil {
+		return false
+	}
+	tr := a.pl.Current()
+	return tr != nil && tr.ProgramID == 0
+}
+
+func (a *app) npForegroundInk() ui.Color {
+	if a.npImmersiveActive() {
+		return a.foliaAppearance().Ink
+	}
+	return white
+}
+
+// Preserve the last visible poster camera, including an exact selected
+// occurrence, when the browsing scene is about to be unmounted. Do not
+// perform a navigation or change the selected song/player.
+func (a *app) suspendBrowseForNowPlaying() {
+	if a.settings.BrowseWall && !a.wallUsesDetail() {
+		if p := a.libraryWall.pages[a.route]; p != nil && p.initialized {
+			p.off = p.shown
+			p.moveCameraManually()
+		}
+	}
+	// Popups owned by the browsing surface must not become a second set of
+	// controls over the shared player. These are UI-only flags.
+	a.more.queue.open = false
+	a.volumeOpen = false
+	a.queueAdding = false
+	a.resetNpImmersiveChrome()
+	a.more.npCalm.woke = true
+}
+
 // npState tracks Now Playing opening and closing, and reports whether it is
 // open and whether it has come to rest, open or closed. Call it once a
 // build, before the window's content.
 func (a *app) npState(c *ui.Context) (open, settled bool) {
 	open = a.nowPlaying && a.pl.Current() != nil
 	now := c.Now()
+	if open || a.npOpen {
+		a.normalizeNowPlayingPane(a.pl.Current())
+	}
 	if open != a.npOpen {
 		a.npOpen, a.npChangedAt = open, now
-		// The window buttons light over its dark backdrop, and as the
-		// theme over the pages (Windows).
-		if a.win != nil {
-			buttons := mygo.ThemeSystem
-			if open {
-				buttons = mygo.ThemeDark
+		a.npSimpleTransition = a.npImmersiveActive()
+		if open {
+			a.suspendBrowseForNowPlaying()
+		} else {
+			a.resetNpImmersiveChrome()
+		}
+	} else if open && a.npK >= 1 {
+		// Changing a legacy style while fully open changes the next exit's
+		// presentation, not the underlying playback or browse history.
+		a.npSimpleTransition = a.npImmersiveActive()
+	}
+	// The native buttons track the actual scene, including light appearance
+	// and switching between Still and one of the older dark-only panes.
+	if a.win != nil {
+		buttons := mygo.ThemeSystem
+		if open {
+			buttons = mygo.ThemeDark
+			if a.npImmersiveActive() && !a.foliaAppearance().Dark {
+				buttons = mygo.ThemeLight
 			}
+		}
+		if !a.npButtonsKnown || buttons != a.npButtonsTheme {
+			a.npButtonsKnown, a.npButtonsTheme = true, buttons
 			a.win.SetWindowButtonsTheme(buttons)
 		}
 	}
-	remaining := npSettle - now.Sub(a.npChangedAt)
+	duration := npSettle
+	if a.npSimpleTransition {
+		duration = npStillMove(a.motion).Duration
+	}
+	if a.motion == motionOff || a.pl.Current() == nil {
+		return open, true
+	}
+	remaining := duration - now.Sub(a.npChangedAt)
 	if remaining > 0 {
 		// Each build must ask again. Another redraw during the transition
 		// can replace the previous timer before the backdrop is released.
 		c.After(remaining)
 	}
 	return open, remaining <= 0
+}
+
+// Still uses one soft native fade, not the old full-window texture
+// effect and animated duplicate cover/title. The same clock reverses
+// smoothly if the listener enters again before the sheet has closed.
+func npStillMove(motion int) ui.Animation {
+	d := 300 * time.Millisecond
+	if motion == motionLite {
+		d = 160 * time.Millisecond
+	}
+	return ui.Animation{Duration: d, Ease: ui.CubicBezier(.22, .62, .24, 1)}
 }
 
 // npProgress is shared by the playback view and the page beneath it, so
@@ -67,8 +170,13 @@ func (a *app) npProgress(root ui.Element, open bool) float32 {
 	if open {
 		to, move = 1, npOpening
 	}
+	if a.npSimpleTransition {
+		move = npStillMove(a.motion)
+	}
 	if a.motion == motionOff || a.pl.Current() == nil {
-		return to
+		// Keep the retained animation key at the endpoint as preferences
+		// change, instead of reviving a stale animation when motion returns.
+		return root.Jump("now-playing", to)
 	}
 	return clamp01(root.AnimateTo("now-playing", to, move))
 }
@@ -81,6 +189,9 @@ func (a *app) nowPlayingLayer(c *ui.Context, open, settled bool) {
 	w, h := c.Size()
 	k := a.npK
 	dim := 0.4 * k
+	if a.npSimpleTransition {
+		dim = 0
+	}
 	if a.settings.GlobalGlass {
 		dim *= npPageBackground(k)
 	}
@@ -102,7 +213,17 @@ func (a *app) nowPlayingLayer(c *ui.Context, open, settled bool) {
 	}
 	if !open {
 		// On its way out, the window under it takes the clicks.
-		layer.PassThrough()
+		layer.Inert().PassThrough()
+	}
+	if a.npSimpleTransition {
+		// One real sheet over the existing page, with stable geometry at
+		// every frame. Never install a second flying title or cover.
+		layer.Top(0).Left(0).Right(0).Bottom(0).Opacity(k)
+		if open && k < .8 {
+			layer.Inert()
+		}
+		layer.Children(func() { a.nowPlayingView(c) })
+		return
 	}
 	from := a.barBox
 	if from.W <= 0 {
@@ -159,17 +280,39 @@ func (a *app) nowPlayingView(c *ui.Context) {
 	a.glowColor = tint.Mix(white, 0.75)
 	a.npScrub.lamp = a.settings.NpLight
 
+	immersive := a.npImmersiveActive()
+	base := ui.Hex("#0b0b0d")
+	if immersive {
+		base = a.foliaAppearance().BG
+		if a.settings.Visualizer.Transparent {
+			// A transparent player leaves the actual window surface visible.
+			// If native material is unavailable, it still removes the
+			// visualizer backdrop and uses the neutral application surface.
+			base = a.pal.bg
+		}
+	}
 	root := ui.Box(c.Key("now-playing")).Absolute().Top(0).Left(0).Right(0).Bottom(0).
-		Background(ui.Hex("#0b0b0d")).TextColor(white)
+		Background(base).TextColor(a.npForegroundInk())
 	artOpacity := float32(1)
-	if a.settings.GlobalGlass && c.Vibrancy() {
+	if immersive {
+		if a.settings.Visualizer.Transparent && c.Vibrancy() {
+			root.Background(ui.Transparent)
+		}
+	} else if a.settings.GlobalGlass && c.Vibrancy() {
 		root.Background(ui.Transparent)
 		artOpacity = 0.53
 	}
 	// The pointer is over the view whenever it is in the window.
 	pointerIn := root.Hovered()
 	a.npPointer = pointerIn
-	calm := a.npCalmness(c, root, pointerIn)
+	calm := float32(0)
+	if immersive {
+		// The new native visualizer has its own proximity chrome. Do not
+		// make an old idle overlay swallow the first real lyric click.
+		a.more.npCalm.calm, a.more.npCalm.woke = false, false
+	} else {
+		calm = a.npCalmness(c, root, pointerIn)
+	}
 	// The tabs and the buttons over the view show with the pointer in it,
 	// unless it has been still a while.
 	// A menu open from it (律动效果, the song's menu) takes the pointer out
@@ -177,7 +320,7 @@ func (a *app) nowPlayingView(c *ui.Context) {
 	// it came from among them.
 	controls := (pointerIn || a.menu.open) && !a.more.npCalm.calm
 	k := a.npK
-	if k < 1 {
+	if k < 1 && !a.npSimpleTransition {
 		// The view comes in through the bar's glass, and what is on it later,
 		// once there is room for it.
 		root.Opacity(easeRange(k, 0, 0.3))
@@ -187,39 +330,38 @@ func (a *app) nowPlayingView(c *ui.Context) {
 	}
 	a.npDrawer = root.AnimateTo("comments", b2f(a.npCommentsOut()), npDrawerMove)
 	root.Children(func() {
-		a.backdrop(c, shown, tint, artOpacity)
+		if immersive {
+			a.drawFoliaPlaybackBackdrop(c, shown, tint, artOpacity)
+		} else {
+			a.backdrop(c, shown, tint, artOpacity)
+		}
 
 		// Over the backdrop, which is positioned too: positioned elements
 		// paint over those in the flow.
 		body := ui.Column(c).Absolute().Top(0).Left(0).Right(0).Bottom(0).Children(func() { a.nowPlayingBody(c, tr, art, accent, w, h, controls, calm) })
-		if k < 1 {
+		if k < 1 && !a.npSimpleTransition {
 			body.Opacity(easeRange(k, npTextStart, 0.95))
 		}
 		a.commentDrawer(c, tr, w)
-		a.npCalmCover(c)
+		if !immersive {
+			a.npCalmCover(c)
+		}
 	})
 }
 
 func (a *app) nowPlayingBody(c *ui.Context, tr *netease.Track, art *artwork, accent ui.Color, w, h float32, pointerIn bool, calm float32) {
 	a.commentsFor(tr)
+	a.more.npStudio.active = false
 	a.npSpot = flightSpot{radius: 14, track: white.Alpha(0.18), fill: white.Alpha(0.9), smoke: accent.Mix(white, 0.35)}
-	// An episode has what it is about and its captions in place of lyrics;
-	// a song, lyrics in place of those.
-	switch program := tr.ProgramID != 0; {
-	case program && (a.npPane == paneLyrics || a.npPane == paneStage || a.npPane == paneWall || a.npPane == paneWiki || a.npPane == paneQueue || a.npPane == paneAnalysis):
-		a.npPane = paneProgram
-		if a.captionsOn() {
-			a.npPane = paneCaptions
-		}
-	case program && a.npPane == paneCaptions && !a.captionsShown():
-		a.npPane = paneProgram
-	case !program && (a.npPane == paneProgram || a.npPane == paneCaptions):
-		a.npPane = a.lyricsPaneChosen()
-	case a.npPane == paneAnalysis || a.npPane == paneQueue || a.npPane == paneWiki:
-		a.npPane = a.lyricsPaneChosen()
-	case a.npPane == paneComments:
-		// The comments are a drawer now, not a pane.
-		a.npPane, a.npComments = paneLyrics, true
+	a.normalizeNowPlayingPane(tr)
+	if a.npImmersiveActive() {
+		// A single renderer with independent visual configuration; the
+		// same playback controller and metadata serve every style.
+		a.queueAt = -1
+		a.wallState.track, a.wallState.find = 0, wallFind{}
+		a.drawFoliaPlaybackSceneWithHot(c, tr, art, w, h, calm)
+		a.npImmersiveChrome(c, tr, art, a.foliaAppearance().Accent, w, h, calm)
+		return
 	}
 	if a.npPane != paneQueue {
 		a.queueAt = -1
@@ -228,44 +370,36 @@ func (a *app) nowPlayingBody(c *ui.Context, tr *netease.Track, art *artwork, acc
 		a.wallState.track, a.wallState.find = 0, wallFind{}
 	}
 	{
-		// The top strip drags the window; the chevron closes the view,
-		// showing only while the pointer is in the window, as the pane tabs do.
-		// In full screen there is no window to drag.
-		strip := ui.Row(c).Height(topBar(c)).Justify(ui.Center).AlignItems(ui.Center)
-		if !a.npFull {
-			strip.DragWindow()
+		// Paint the immersive sheet first, so the window strip and tabs
+		// stay interactive above it only while the top edge is revealed.
+		if a.npPane == paneWall && !a.wallState.grid {
+			if !a.posterWall(c, w, h) {
+				return
+			}
+			pointerIn = true
 		}
-		strip.Children(func() {
-			reveal(ui.Box(c.Key("close-reveal")), pointerIn).Children(func() {
-				if iconButton(c.Key("close"), iconDown, 22, white.Alpha(0.7), "关闭").Clicked() {
-					a.nowPlaying = false
-				}
-			})
-		})
-		a.fullScreenButton(c, pointerIn)
+		// The older layouts keep their existing top safe room, but no old
+		// center-close strip, tabs, gear or persistent F11 tooltip is drawn.
+		ui.Box(c.Key("np-top-safe-room")).Height(topBar(c)).PassThrough()
 		if a.npPane == paneStage {
 			// The stage takes the whole view: the lyrics are the show, the
 			// controls a slim bar at the foot.
 			// Calm, all but the lyrics and the progress fade away, as on
 			// the lyrics.
-			tabs := npTabsRow(c, w)
-			npFade(reveal(tabs, pointerIn), npCalmFade(calm)).Children(func() {
-				a.paneTabs(c, tabs)
-				a.stageStyleButton(c)
-			})
 			a.stage(c, tr, accent)
 			a.stageBar(c, tr, art, accent, calm)
 			return
 		}
 		if a.npPane == paneWall {
-			// The wall takes the whole view too, under the song playing.
+			if !a.wallState.grid {
+				a.wallTabs(c, w, true)
+				return
+			}
 			a.wallPane(c, tr, art, accent, w, h, pointerIn)
 			return
 		}
 		if a.npPortraitView(w, h) {
 			// Tall, the cover and the controls go over the lyrics (#74).
-			tabs := npTabsRow(c, w)
-			npFade(reveal(tabs, pointerIn), npCalmFade(calm)).Children(func() { a.paneTabs(c, tabs) })
 			a.npPortrait(c, tr, art, accent, w, h, calm)
 			return
 		}
@@ -338,8 +472,6 @@ func (a *app) nowPlayingBody(c *ui.Context, tr *netease.Track, art *artwork, acc
 		// the window has it to spare.
 		padR := padX + a.npDrawer*npDrawerRoom(w)
 		a.more.npPaneW = w - padX - padR - side - npGapX(w)
-		tabs := npTabsRow(c, w)
-		npFade(reveal(tabs, pointerIn), npCalmFade(calm)).Children(func() { a.paneTabs(c, tabs) })
 		row := ui.Row(c.Key("np-row")).Grow(1).Padding(0, padR, foot, padX).Gap(npGapX(w)).AlignItems(ui.Stretch)
 		row.Children(func() {
 			var coverTop float32
@@ -653,9 +785,7 @@ func reveal(e ui.Element, shown bool) ui.Element {
 // the app starts on, before the player is made. Now Playing shows an
 // episode's in place of either.
 func (a *app) lyricsPaneChosen() int {
-	if a.settings.LyricsStage {
-		return paneStage
-	}
+	// The style is now a visualizer preference, not a separate pane.
 	return paneLyrics
 }
 
@@ -705,7 +835,7 @@ func (a *app) paneTabs(c *ui.Context, row ui.Element) {
 			return
 		}
 		pill := ui.Rect{X: r.X + x, Y: r.Y + (r.H-h)/2, W: w, H: h}
-		p.Fill(pill, white.Alpha(0.14), h/2)
+		p.Fill(pill, a.npForegroundInk().Alpha(0.14), h/2)
 	})
 	for _, t := range a.npTabs() {
 		label := t.label
@@ -726,11 +856,21 @@ func (a *app) paneTabs(c *ui.Context, row ui.Element) {
 // choosePane shows pane i in Now Playing, remembering lyrics or the stage,
 // whichever was chosen, for the next song.
 func (a *app) choosePane(i int) {
-	a.npPane = i
-	if (i == paneLyrics || i == paneStage) && a.settings.LyricsStage != (i == paneStage) {
-		a.settings.LyricsStage = i == paneStage
-		a.settings.save()
+	if a.npImmersiveActive() {
+		switch i {
+		case paneLyrics:
+			a.setFoliaStyle("still")
+		case paneStage:
+			a.setFoliaStyle("classic")
+		case paneWall:
+			a.setFoliaStyle("monet")
+		case paneComments:
+			a.openNpComments()
+		}
+		a.npPane = paneLyrics
+		return
 	}
+	a.npPane = i
 }
 
 // radioChip says which radio plays, over the title: a click on it, or on
@@ -835,11 +975,12 @@ func (a *app) stageBar(c *ui.Context, tr *netease.Track, art *artwork, accent ui
 
 func (a *app) paneTab(c *ui.Context, i int, label string) ui.Element {
 	b := ui.ButtonBase(c.Key(i)).Padding(6, 14).Radius(999).FocusRing(false).Label(label)
-	bg, fg := ui.Transparent, white.Alpha(0.55)
+	ink := a.npForegroundInk()
+	bg, fg := ui.Transparent, ink.Alpha(0.55)
 	if a.npPane == i {
-		fg = white
+		fg = ink
 	} else if b.Hovered() {
-		bg = white.Alpha(0.06)
+		bg = ink.Alpha(0.06)
 	}
 	b.Background(b.AnimateColor("bg", bg, motionHover))
 	b.Children(func() {
@@ -915,7 +1056,8 @@ func (a *app) lyricsPane(c *ui.Context, tr *netease.Track, h float32) lyricToolS
 	// edges as the flat ones do: through the pane's image, the lines it
 	// scales were drawn about points as far below them as the pane is
 	// from the window's top, and those before the one sung crowded onto it.
-	drum := a.settings.LyricPerspective && a.more.npPortrait
+	studio := a.more.npStudio.active
+	drum := a.settings.LyricPerspective && (a.more.npPortrait || studio)
 	if a.settings.LyricPerspective && !drum {
 		scroll.Effect(scrollEdgeFade{depth: 72, top: easeRange(a.lyricScroll.Y, 0, 16), bottom: 1})
 	}
@@ -924,7 +1066,7 @@ func (a *app) lyricsPane(c *ui.Context, tr *netease.Track, h float32) lyricToolS
 		// Tall, the flat lyrics have the width of the view under the cover:
 		// set from the left, they left its right half empty. The perspective
 		// ones keep to their arc, which turns about their left ends.
-		center: a.more.npPortrait && !a.settings.LyricPerspective}
+		center: a.more.npPortrait && !a.settings.LyricPerspective, editorial: studio}
 	if a.settings.LyricPerspective {
 		st.tilt = 2 * clamp01(float32(a.settings.LyricTilt))
 		if a.motion != motionOff {
@@ -941,6 +1083,9 @@ func (a *app) lyricsPane(c *ui.Context, tr *netease.Track, h float32) lyricToolS
 		// By the room the pane shows, under the head and over its foot: the
 		// scroll's own box runs past it.
 		st.focusY = max(1, min(box.H, h-npPortraitFoot-box.Y)*npDrumFocus)
+		if studio {
+			st.focusY = min(st.focusY, max(npStudioLyricAnchor(box.H), box.H*.25))
+		}
 		st.arcY = box.Y + st.focusY + lag + a.lyricScroll.Y - beforeY
 		st.drumR = npDrumRadius(st.size, st.tilt, st.focusY)
 		st.center = true
@@ -953,7 +1098,17 @@ func (a *app) lyricsPane(c *ui.Context, tr *netease.Track, h float32) lyricToolS
 		scroll.Padding(st.focusY, 8+st.arcInset*st.tilt, max(h*0.5, box.H-st.focusY), 0).
 			TransformOrigin(0, st.focusY/box.H).RotateY(-19 * st.tilt).Perspective(max(700, box.W*2.7))
 	}
+	if studio && !a.settings.LyricPerspective {
+		if box := scroll.LayoutBounds(); box.H > 0 {
+			st.focusY = npStudioLyricAnchor(box.H)
+			scroll.Padding(max(0, st.focusY-st.size*0.7), 8, max(h*0.5, box.H-st.focusY), 0)
+		}
+	}
 	st.blurLevel = clamp01(float32(a.settings.LyricBlurLevel))
+	if studio {
+		st.weight = 650
+		st.blurLevel *= .48
+	}
 	st.blur = a.settings.LyricBlur && !a.settings.PowerSaver && st.blurLevel > 0
 	dim, quiet := a.quietShown(c, scroll, tr, lines, loaded)
 	if dim > 0.98 {
@@ -969,6 +1124,7 @@ func (a *app) lyricsPane(c *ui.Context, tr *netease.Track, h float32) lyricToolS
 // linesStyle is how timedLines sets its lines: the size, weight and
 // leading of their type; quiet nearly hides them, under a hot comment.
 type linesStyle struct {
+	editorial  bool // Wide listening spread, not the portrait drum or stage.
 	size       float32
 	weight     int
 	lineHeight float32
@@ -1078,6 +1234,9 @@ func (a *app) timedLines(c *ui.Context, scroll ui.Element, lines []lyrics.Line, 
 				on := i == cur && !dotsOn
 				hovered := line.Hovered()
 				alpha := float32(0.28)
+				if st.editorial {
+					alpha = .44
+				}
 				if on {
 					alpha = 1
 				} else if hovered {
@@ -1177,7 +1336,11 @@ func (a *app) timedLines(c *ui.Context, scroll ui.Element, lines []lyrics.Line, 
 					// first 0.3 s of each line (test.41).
 					if glows && hasSung {
 						if sb, lb := sungAt.LayoutBounds(), line.LayoutBounds(); sb.W > 0 && sb.H > 0 {
-							ui.Box(c.Key("glow-at")).Absolute().Left(sb.X-lb.X).Top(sb.Y-lb.Y).Size(sb.W, sb.H).PassThrough().Children(func() {
+							glow := ui.Box(c.Key("glow-at"))
+							if st.editorial {
+								glow.Opacity(.28)
+							}
+							glow.Absolute().Left(sb.X-lb.X).Top(sb.Y-lb.Y).Size(sb.W, sb.H).PassThrough().Children(func() {
 								a.lineGlow(c, l, st)
 							})
 						}

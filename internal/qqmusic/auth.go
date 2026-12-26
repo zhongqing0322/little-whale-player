@@ -151,8 +151,12 @@ func RestoreSession() (bool, error) {
 
 var authPersistGate = make(chan struct{}, 1)
 
-func SaveSession() error {
-	_, err := persistSessionContext(context.Background(), false)
+func SaveSession() error { return SaveSessionContext(context.Background()) }
+
+// SaveSessionContext allows the native account verification worker to
+// stop waiting for session-storage ownership when its deadline expires.
+func SaveSessionContext(ctx context.Context) error {
+	_, err := persistSessionContext(ctx, false)
 	return err
 }
 
@@ -244,9 +248,13 @@ var deletePersistedSession = func() {
 func Logout() { ClearSession() }
 
 // Account uses the credential's ID: GetLoginUserInfo does not return one.
-func Account() (*Profile, error) {
+func Account() (*Profile, error) { return AccountContext(context.Background()) }
+
+// AccountContext is the same real authenticated verification, with a
+// caller deadline covering renewal, persistence gates and the actual RPC.
+func AccountContext(ctx context.Context) (*Profile, error) {
 	prior := sessionSnapshot()
-	s, err := activeSessionForAccount()
+	s, err := activeSessionContextMode(ctx, true)
 	if err != nil {
 		return nil, err
 	}
@@ -259,17 +267,20 @@ func Account() (*Profile, error) {
 	var data struct {
 		Info map[string]json.RawMessage `json:"info"`
 	}
-	err = rpc("music.UserInfo.userInfoServer", "GetLoginUserInfo", map[string]any{}, &data)
+	err = rpcWithCommContext(ctx, "music.UserInfo.userInfoServer", "GetLoginUserInfo", map[string]any{}, &data, nil, nil)
 	if s == prior && s.canRefresh() && isCredentialRejection(err) {
-		s, err = renewSession(s)
+		s, err = renewSessionContextMode(ctx, s, true)
 		if err == nil {
 			if !s.valid() {
 				return nil, nil
 			}
-			err = rpc("music.UserInfo.userInfoServer", "GetLoginUserInfo", map[string]any{}, &data)
+			err = rpcWithCommContext(ctx, "music.UserInfo.userInfoServer", "GetLoginUserInfo", map[string]any{}, &data, nil, nil)
 		}
 	}
 	if err != nil {
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
 		if !s.canRefresh() && isCredentialRejection(err) {
 			authState.Lock()
 			if authState.session != s {

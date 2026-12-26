@@ -8,6 +8,7 @@ import (
 
 	"github.com/egoist/mygo"
 
+	"netease-music-mygo/internal/netease"
 	"netease-music-mygo/internal/player"
 )
 
@@ -26,7 +27,8 @@ var sessionPath = func() (string, error) {
 // playbackSession keeps the queue and its playlist source in the same file.
 type playbackSession struct {
 	player.Session
-	Playlist *resumeSource `json:"playlist,omitempty"`
+	Playlist       *resumeSource            `json:"playlist,omitempty"`
+	LibraryOrigins []*netease.LibraryOrigin `json:"libraryOrigins,omitempty"`
 }
 
 // saveSession keeps where playback is, if it moved on since last kept,
@@ -48,6 +50,14 @@ func (a *app) saveSession() {
 		return
 	}
 	snapshot := playbackSession{Session: s}
+	for i := range s.Queue {
+		if s.Queue[i].LibraryOrigin != nil {
+			if snapshot.LibraryOrigins == nil {
+				snapshot.LibraryOrigins = make([]*netease.LibraryOrigin, len(s.Queue))
+			}
+			snapshot.LibraryOrigins[i] = s.Queue[i].LibraryOrigin
+		}
+	}
 	if r := &a.resume; s.Radio == "" && r.from > 0 && r.gen == a.pl.RadioGeneration() {
 		snapshot.Playlist = &resumeSource{ID: r.from, Songs: r.songs}
 	}
@@ -113,12 +123,18 @@ func (a *app) restoreSession() {
 	if json.Unmarshal(b, &s) != nil {
 		return
 	}
+	if len(s.LibraryOrigins) == len(s.Queue) {
+		for i := range s.Queue {
+			s.Queue[i].LibraryOrigin = s.LibraryOrigins[i]
+		}
+	}
 	if candidateProfile != "" {
 		a.loadWhale(false)
 		for i, track := range s.Queue {
 			if track.LocalPath != "" {
 				if id := a.wh.uuidByID[track.ID]; id != "" {
 					s.Queue[i] = whaleTrack(a.wh.lib.ByID[id])
+					s.Queue[i].LibraryOrigin = track.LibraryOrigin
 				}
 			}
 		}

@@ -15,8 +15,9 @@ import (
 
 var ErrInPlaylist = errors.New("歌曲已在歌单中")
 
-func signedSession() (Session, error) {
-	s, err := activeSession()
+func signedSession() (Session, error) { return signedSessionContext(context.Background()) }
+func signedSessionContext(ctx context.Context) (Session, error) {
+	s, err := activeSessionContext(ctx)
 	if err != nil {
 		return s, err
 	}
@@ -30,8 +31,13 @@ func ownedPlaylists() (object, error) {
 	if err != nil {
 		return nil, err
 	}
+	return ownedPlaylistsContext(context.Background(), s)
+}
+func ownedPlaylistsContext(ctx context.Context, s Session) (object, error) {
 	var data object
-	err = rpc("music.musicasset.PlaylistBaseRead", "GetPlaylistByUin", map[string]any{"uin": s.MusicID}, &data)
+	// Keep the snapshot's actual account identity throughout this read.
+	// An interrupted list request must not read the next account instead.
+	err := rpcWithSession(ctx, s, "music.musicasset.PlaylistBaseRead", "GetPlaylistByUin", map[string]any{"uin": s.MusicID}, &data, authenticatedComm(s), nil)
 	return data, err
 }
 func libraryPlaylist(o object) Playlist {
@@ -48,7 +54,13 @@ func libraryPlaylist(o object) Playlist {
 }
 
 func UserPlaylists(uid int64) (made, saved []Playlist, err error) {
-	s, err := signedSession()
+	return UserPlaylistsContext(context.Background(), uid)
+}
+
+// The same two authenticated reads, with one cancellable deadline across
+// every page of the collection rather than 25s per HTTP request.
+func UserPlaylistsContext(ctx context.Context, uid int64) (made, saved []Playlist, err error) {
+	s, err := signedSessionContext(ctx)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -65,16 +77,22 @@ func UserPlaylists(uid int64) (made, saved []Playlist, err error) {
 	wg.Add(1)
 	go func() {
 		defer wg.Done()
-		ownedData, ownedErr = ownedPlaylists()
+		ownedData, ownedErr = ownedPlaylistsContext(ctx, s)
 	}()
 	if s.EncryptUin != "" {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			favSaved, favErr = savedPlaylists(s.EncryptUin)
+			favSaved, favErr = savedPlaylistsContext(ctx, s, s.EncryptUin)
 		}()
 	}
 	wg.Wait()
+	if ctx.Err() != nil {
+		return nil, nil, ctx.Err()
+	}
+	if sessionSnapshot().MusicID != s.MusicID {
+		return nil, nil, ErrLoginRequired
+	}
 	if ownedErr != nil {
 		return nil, nil, ownedErr
 	}
@@ -96,11 +114,18 @@ func UserPlaylists(uid int64) (made, saved []Playlist, err error) {
 }
 
 func savedPlaylists(encryptUin string) ([]Playlist, error) {
+	s, err := signedSession()
+	if err != nil {
+		return nil, err
+	}
+	return savedPlaylistsContext(context.Background(), s, encryptUin)
+}
+func savedPlaylistsContext(ctx context.Context, s Session, encryptUin string) ([]Playlist, error) {
 	var saved []Playlist
 	seen := map[int64]bool{}
 	for offset := 0; offset < 10000; {
 		var page object
-		if err := rpc("music.musicasset.PlaylistFavRead", "CgiGetPlaylistFavInfo", map[string]any{"uin": encryptUin, "offset": offset, "size": 100}, &page); err != nil {
+		if err := rpcWithSession(ctx, s, "music.musicasset.PlaylistFavRead", "CgiGetPlaylistFavInfo", map[string]any{"uin": encryptUin, "offset": offset, "size": 100}, &page, authenticatedComm(s), nil); err != nil {
 			return saved, err
 		}
 		items := objects(page, "v_list")

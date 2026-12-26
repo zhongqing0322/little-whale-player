@@ -69,6 +69,8 @@ func (a *app) loginEnds() <-chan struct{} {
 
 // signedIn shows what is personal to prof, or to nobody.
 func (a *app) signedIn(prof *netease.Profile) {
+	replacePersonal := a.profile != nil && (prof == nil || a.profile.UserID != prof.UserID) &&
+		a.currentPersonalOnlinePlaylist(browseNetease)
 	a.nextLogin()
 	a.privKnown = nil
 	a.resetPrivateMessages()
@@ -113,7 +115,11 @@ func (a *app) signedIn(prof *netease.Profile) {
 	a.artists, a.albums, a.users, a.podcasts = map[int64]*artistData{}, map[int64]*albumData{}, map[int64]*userData{}, map[int64]*podcastData{}
 	a.podcastTab = &podcastTab{}
 	a.searches = map[route]*searchData{}
-	a.load(a.route)
+	if replacePersonal {
+		a.show(browseLanding(browseNetease))
+	} else {
+		a.load(a.route)
+	}
 	a.loadHome()
 	if prof == nil {
 		return

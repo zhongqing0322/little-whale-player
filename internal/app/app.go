@@ -48,6 +48,7 @@ const (
 	pageQQPlaylist
 	pageBilibili
 	pageBiliFolder
+	pageWallSearch // empty, first-level search landing shared with the wall shell
 )
 
 func (r route) isSongSearch() bool {
@@ -70,7 +71,9 @@ type route struct {
 // app is the state both windows show. Everything in it is read and changed
 // on the main thread: by the views, and by goroutines through post.
 type app struct {
+	chrome        windowChromeState
 	reopenPending bool
+	playingWallLocate *playingWallLocate
 	// to follow (scrobble.go); zero when none.
 	cloudListening        cloudListening
 	cloudListeningQueue   chan func(context.Context)
@@ -125,6 +128,17 @@ type app struct {
 	thumbsAt  *thumbState
 	thumbDark bool
 	altTab    bool
+
+	// Browse mode state stays on the same app/player and is not a second session.
+	browseShell           browseShellState
+	biliBook              biliBookNavState
+	wallSearchFocus       bool
+	wallDetailRoom        float32
+	browseVisual          browseVisualState
+	browseRouteVisual     browseRouteVisualState
+	sharedClassicBarDrawn bool
+	libraryWall           libraryWallState
+	modeOnboarding        modeOnboardingState
 
 	route   route
 	history []route
@@ -257,15 +271,18 @@ type app struct {
 	songRecognition recognitionView
 	recognized      recognizedSongs
 
-	nowPlaying  bool
-	npFull      bool       // Now Playing taking the whole screen
-	fullHintAt  time.Time  // when the bubble telling of F11 first showed in this run
-	sysAccent   string     // the desktop's accent as #RRGGBB, "" where it has none
-	sysOpaque   bool       // the desktop asks for opaque surfaces: Windows's transparency effects off
-	npOpen      bool       // Now Playing as it last showed: open or not
-	npChangedAt time.Time  // when it last opened or closed
-	mem         memRelease // memory given back when the app is quiet (releaseSoon)
-	npPane      int        // paneLyrics, paneQueue, paneStage, paneAnalysis, paneProgram, paneCaptions, paneWall or paneWiki
+	nowPlaying         bool
+	npFull             bool      // Now Playing taking the whole screen
+	fullHintAt         time.Time // when the bubble telling of F11 first showed in this run
+	sysAccent          string    // the desktop's accent as #RRGGBB, "" where it has none
+	sysOpaque          bool      // the desktop asks for opaque surfaces: Windows's transparency effects off
+	npOpen             bool      // Now Playing as it last showed: open or not
+	npChangedAt        time.Time // when it last opened or closed
+	npSimpleTransition bool      // Still uses a single full-view native fade
+	npButtonsKnown     bool      // native caption theme synchronized
+	npButtonsTheme     mygo.ThemeSource
+	mem                memRelease // memory given back when the app is quiet (releaseSoon)
+	npPane             int        // paneLyrics, paneQueue, paneStage, paneAnalysis, paneProgram, paneCaptions, paneWall or paneWiki
 	// npComments is whether the comments are out, in their drawer at
 	// the right of Now Playing (ui_comment_drawer.go).
 	npComments bool
@@ -387,12 +404,13 @@ type app struct {
 	backdropCache         backdropCache      // the backdrop of Now Playing, as last painted
 	pageGlass             pageGlass          // the cover the cover backgrounds show, as it changes
 	windowMaterial        mygo.Vibrancy
-	npArt                 *artwork     // the cover whose colors Now Playing shows
-	npCoverState          coverState   // the cover of Now Playing, as it is tilted and flicked
-	wallState             wallState    // the wall of the queue's covers, as it is dragged
-	quiet                 quietState   // the quiet parts of the song playing, for its hot comments
-	captions              captionState // the episode playing's captions, and the model that writes them
-	automix               automixState // the models of smart transitions, and the helper running them
+	npArt                 *artwork              // the cover whose colors Now Playing shows
+	foliaImage            foliaCustomImageState // independent chosen playback backdrop cache
+	npCoverState          coverState            // the cover of Now Playing, as it is tilted and flicked
+	wallState             wallState             // the wall of the queue's covers, as it is dragged
+	quiet                 quietState            // the quiet parts of the song playing, for its hot comments
+	captions              captionState          // the episode playing's captions, and the model that writes them
+	automix               automixState          // the models of smart transitions, and the helper running them
 	sig                   playerSig
 	quitting              bool
 
@@ -580,7 +598,7 @@ func Run() (runErr error) {
 		a.sideFold()
 		// 小鲸鱼播放器 opens on the listener's own music, not on a page of
 		// recommendations: the profile is what the app is for.
-		a.route = route{page: pageWhaleLibrary}
+		a.route = browseLanding(browseLocal)
 		netease.StartDiagLog(mygo.App.Version())
 		ui.SetIgnoreReduceMotion(a.settings.IgnoreSystemMotion)
 		a.applyOutput()
@@ -660,14 +678,16 @@ func Run() (runErr error) {
 			winW = min(winW, max(880, int(float32(d.WorkArea.Width)*0.94)))
 			winH = min(winH, max(580, int(float32(d.WorkArea.Height)*0.94)))
 		}
+		a.chrome.own = runtime.GOOS == "windows"
 		a.win = mygo.NewWindow(mygo.WindowOptions{
-			Title:         mygo.App.Name(),
-			Width:         winW,
-			Height:        winH,
-			MinWidth:      880,
-			MinHeight:     580,
-			StateKey:      "main-whale",
-			TitleBarStyle: mygo.TitleBarHidden,
+			Title:             mygo.App.Name(),
+			Width:             winW,
+			Height:            winH,
+			MinWidth:          880,
+			MinHeight:         580,
+			StateKey:          "main-whale",
+			TitleBarStyle:     mygo.TitleBarHidden,
+			HideWindowButtons: a.chrome.own,
 			// As tall as the edge over a page (Linux, Windows).
 			TitleBarHeight: buttonsHeight,
 			// Inset from the corner, within the sidebar, as macOS 26's
@@ -679,6 +699,9 @@ func Run() (runErr error) {
 			// Started at login, as the listener asked: to the tray.
 			Hidden: startHidden,
 		})
+		a.chrome.maximized = a.win.IsMaximized()
+		a.win.OnMaximize(func() { a.chrome.maximized = true; a.redraw() })
+		a.win.OnUnmaximize(func() { a.chrome.maximized = false; a.redraw() })
 		if a.reopenPending {
 			a.reopenPending = false
 			a.showMain()
@@ -686,13 +709,11 @@ func Run() (runErr error) {
 		a.setMenu()
 		// 曲库在窗口存在后读，结果才送得回界面。
 		a.loadWhale(false)
-		a.qqRestore()
+		a.bootProviderSessions()
 		if isolatedProfile {
-			// Signed out, whoever is signed in to the listener's Cloudy.
-			a.signedIn(nil)
+			// Isolation and parent lifetime are independent of whether the
+			// listener explicitly enabled this bundle's own saved accounts.
 			quitWithParent()
-		} else {
-			a.boot()
 		}
 		a.syncAutomation()
 		a.applyGlobalKeys()
@@ -710,6 +731,8 @@ func Run() (runErr error) {
 			a.syncDock()
 		})
 		a.win.OnHide(func() {
+			a.suspendWindowChrome()
+			a.suspendWallDockHover()
 			a.syncDock()
 			a.privateWindowPaused()
 			a.releaseHidden(true)
@@ -722,10 +745,14 @@ func Run() (runErr error) {
 			a.privateWindowFocused(time.Now())
 		})
 		a.win.OnBlur(func() {
+			a.suspendWindowChrome()
+			a.suspendWallDockHover()
 			a.privateWindowBlur(time.Now())
 			a.releaseAfter(blurDelay, eventWorth)
 		})
 		a.win.OnMinimize(func() {
+			a.suspendWindowChrome()
+			a.suspendWallDockHover()
 			a.privateWindowPaused()
 			a.releaseHidden(false)
 		})

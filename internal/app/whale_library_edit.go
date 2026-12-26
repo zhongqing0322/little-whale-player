@@ -383,10 +383,16 @@ func (a *app) editWhalePersonalization(edit func(map[string]json.RawMessage) err
 	a.loadWhale(true)
 }
 
+// The native picker is also the seam for an offline UI interaction test;
+// the actual import path remains unchanged.
+var chooseWhaleSongFiles = func(win *mygo.Window) ([]string, error) {
+	return mygo.Dialog.Open(mygo.OpenDialogOptions{Parent: win, Title: "导入歌曲", Multiple: true, Filters: []mygo.FileFilter{{Name: "音频", Extensions: []string{"mp3", "wav", "flac", "m4a", "ogg", "aiff", "wma"}}}})
+}
+
 func (a *app) importWhaleSongs() {
-	win := a.win
+	win, choose := a.win, chooseWhaleSongFiles
 	go func() {
-		paths, err := mygo.Dialog.Open(mygo.OpenDialogOptions{Parent: win, Title: "导入歌曲", Multiple: true, Filters: []mygo.FileFilter{{Name: "音频", Extensions: []string{"mp3", "wav", "flac", "m4a", "ogg", "aiff", "wma"}}}})
+		paths, err := choose(win)
 		if err != nil || len(paths) == 0 {
 			return
 		}

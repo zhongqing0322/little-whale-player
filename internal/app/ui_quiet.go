@@ -140,7 +140,11 @@ func (a *app) stageQuiet(c *ui.Context, dim, f, w float32) {
 
 // hotCard shows the hot comment kept, its words at size, as far in as dim;
 // place puts it where it goes.
-func (a *app) hotCard(c *ui.Context, dim, size float32, place func(ui.Element)) {
+func (a *app) hotCard(c *ui.Context, dim, size float32, place func(ui.Element), foreground ...ui.Color) {
+	ink := white
+	if len(foreground) > 0 {
+		ink = foreground[0]
+	}
 	cm := a.quiet.cm
 	if dim <= 0.01 || cm == nil {
 		return
@@ -154,22 +158,27 @@ func (a *app) hotCard(c *ui.Context, dim, size float32, place func(ui.Element)) 
 		*seen = cm.ID
 		card.Jump("in", 0)
 	}
-	in := card.AnimateTo("in", 1, ui.Animation{Spring: ui.SpringOptions{Duration: 700 * time.Millisecond, Bounce: 0.1}})
+	in := float32(1)
+	if a.motion == motionOff || a.settings.PowerSaver || (a.npImmersiveActive() && !a.foliaLyricsMotion()) {
+		card.Jump("in", 1)
+	} else {
+		in = card.AnimateTo("in", 1, ui.Animation{Spring: ui.SpringOptions{Duration: 700 * time.Millisecond, Bounce: 0.1}})
+	}
 	card.Opacity(min(dim, max(0, in))).Translate(0, (1-in)*16)
 	if card.Hovered() {
-		card.Background(white.Alpha(0.06))
+		card.Background(ink.Alpha(0.06))
 	}
 	card.Children(func() {
-		ui.Row(c).Gap(6).AlignItems(ui.Center).TextColor(white.Alpha(0.5)).Children(func() {
+		ui.Row(c).Gap(6).AlignItems(ui.Center).TextColor(ink.Alpha(0.5)).Children(func() {
 			ui.Icon(c, iconComment).Size(14, 14)
 			ui.Text(c, "热评").FontSize(12.5).FontWeight(700).LetterSpacing(0.6)
 		})
-		ui.Text(c, cm.Content).FontSize(size).FontWeight(600).LineHeight(1.5).TextColor(white.Alpha(0.92)).MaxLines(6)
+		ui.Text(c, cm.Content).FontSize(size).FontWeight(600).LineHeight(1.5).TextColor(ink.Alpha(0.92)).MaxLines(6)
 		ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-			a.avatar(c, cm.User.AvatarURL, 22, white.Alpha(0.1))
-			ui.Text(c, cm.User.Nickname).FontSize(13).TextColor(white.Alpha(0.6)).SingleLine().Shrink(1).MinWidth(0)
+			a.avatar(c, cm.User.AvatarURL, 22, ink.Alpha(0.1))
+			ui.Text(c, cm.User.Nickname).FontSize(13).TextColor(ink.Alpha(0.6)).SingleLine().Shrink(1).MinWidth(0)
 			if cm.LikedCount > 0 {
-				ui.Row(c).Gap(4).AlignItems(ui.Center).Margin(0, 0, 0, 6).TextColor(white.Alpha(0.45)).Children(func() {
+				ui.Row(c).Gap(4).AlignItems(ui.Center).Margin(0, 0, 0, 6).TextColor(ink.Alpha(0.45)).Children(func() {
 					ui.Icon(c, iconThumb).Size(13, 13)
 					ui.Text(c, count(cm.LikedCount)).FontSize(12).FontFeatures("tnum")
 				})

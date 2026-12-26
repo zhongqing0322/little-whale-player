@@ -70,7 +70,7 @@ func (a *app) whaleStatsPage(c *ui.Context) {
 		})
 
 		a.whaleStatsOverview(c, summary, w.statsSource)
-		fill, edge := a.cardColors()
+		fill, edge := a.whaleStatsCardColors()
 		ui.Column(c.Key("listening-chart")).Padding(18).Gap(14).Radius(14).Background(fill).Border(1, edge).Children(func() {
 			ui.Row(c).Gap(8).Wrap().AlignItems(ui.Center).Children(func() {
 				title, at := "收听趋势", 0
@@ -132,6 +132,16 @@ func (a *app) whaleStatsPage(c *ui.Context) {
 	})
 }
 
+// The charts and rankings are quiet glass sheets, not separate opaque
+// panels. Use just enough wash to distinguish their cards over the one
+// cover-derived window color field; preserve native provider identities.
+func (a *app) whaleStatsCardColors() (fill, edge ui.Color) {
+	if a.pal.dark {
+		return white.Alpha(.055), a.pal.hairline
+	}
+	return white.Alpha(.22), a.pal.hairline
+}
+
 // whaleDuration says milliseconds as the client says them: seconds under a
 // minute, minutes with seconds under an hour, then hours and minutes.
 func whaleDuration(ms float64) string {
@@ -185,13 +195,13 @@ func listeningTime(ms float64) string {
 
 func (a *app) whaleStatsOverview(c *ui.Context, s whale.Summary, source string) {
 	p := a.pal
-	fill, edge := a.cardColors()
+	fill, edge := a.whaleStatsCardColors()
 	stack := a.pageWidth(c)-2*pagePad < 650
 	panel := ui.Row(c.Key("listening-overview"))
 	if stack {
 		panel = ui.Column(c.Key("listening-overview-stack"))
 	}
-	panel.Gap(20).Padding(16, 18).Margin(0, 0, 14, 0).Radius(14).Background(fill).Border(1, edge).Children(func() {
+	panel.Label("收听统计概览").Gap(20).Padding(16, 18).Margin(0, 0, 14, 0).Radius(14).Background(fill).Border(1, edge).Children(func() {
 		ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Gap(5).Children(func() {
 			ui.Text(c, "收听时长").FontSize(12).FontWeight(600).TextColor(p.muted)
 			ui.Text(c, listeningTime(s.TotalMS)).FontSize(29).FontWeight(800).FontFeatures("tnum").SingleLine().
@@ -317,21 +327,22 @@ func (a *app) whalePie(c *ui.Context, s whale.Summary) {
 	}
 	sources := a.listeningSources(s)
 	ui.Row(c).Gap(24).Wrap().AlignItems(ui.Center).Children(func() {
-		ui.Box(c.Key("source-ring")).Size(142, 142).Shrink(0).Center().Draw(func(pa *ui.Painter, r ui.Rect) {
-			at := float32(0)
-			var stops []ui.GradientStop
+		ui.Box(c.Key("source-ring")).Label("统计来源环图").Size(142, 142).Shrink(0).Center().Draw(func(pa *ui.Painter, r ui.Rect) {
+			// Draw only annular wedges: the center truly reveals the
+			// underlying translucent card rather than faking a hole
+			// with an opaque theme-colored disk.
+			radius := min(r.W, r.H) / 2
+			inner := max(0, radius-13)
+			cx, cy := r.X+r.W/2, r.Y+r.H/2
+			at := float64(0)
 			for _, part := range sources {
 				if part.ms <= 0 {
 					continue
 				}
-				next := min(1, at+float32(part.ms/s.TotalMS))
-				stops = append(stops, ui.GradientStop{Color: part.tone, At: at}, ui.GradientStop{Color: part.tone, At: next})
+				next := min(1, at+part.ms/s.TotalMS)
+				drawWhaleStatsArc(pa, cx, cy, radius, inner, at, next, part.tone)
 				at = next
 			}
-			pa.FillConicGradient(r, ui.ConicGradient{Stops: stops}, r.W/2)
-			inner := ui.Rect{X: r.X + 13, Y: r.Y + 13, W: r.W - 26, H: r.H - 26}
-			fill, _ := a.cardColors()
-			pa.Fill(inner, fill.Over(p.bg), inner.W/2)
 		}).Children(func() {
 			ui.Text(c, listeningTime(s.TotalMS)).FontSize(13).FontWeight(700).SingleLine()
 		})
@@ -351,6 +362,32 @@ func (a *app) whalePie(c *ui.Context, s whale.Summary) {
 	})
 }
 
+// One proportional annular wedge, with bounded native path geometry.
+// Its interior is not painted at all, so even custom image backgrounds
+// and cover transitions stay coherent through the chart's center.
+func drawWhaleStatsArc(p *ui.Painter, cx, cy, outer, inner float32, from, to float64, tone ui.Color) {
+	if to <= from || outer <= 0 {
+		return
+	}
+	a, b := from*2*math.Pi-math.Pi/2, to*2*math.Pi-math.Pi/2
+	steps := max(2, int(math.Ceil((b-a)/(math.Pi/64))))
+	var path ui.Path
+	for i := 0; i <= steps; i++ {
+		th := a + (b-a)*float64(i)/float64(steps)
+		x, y := cx+outer*float32(math.Cos(th)), cy+outer*float32(math.Sin(th))
+		if i == 0 {
+			path.MoveTo(x, y)
+		} else {
+			path.LineTo(x, y)
+		}
+	}
+	for i := steps; i >= 0; i-- {
+		th := a + (b-a)*float64(i)/float64(steps)
+		path.LineTo(cx+inner*float32(math.Cos(th)), cy+inner*float32(math.Sin(th)))
+	}
+	p.FillPath(path.Close(), tone)
+}
+
 // whaleRanking lists the songs or the playlists by their plays.
 func (a *app) whaleRanking(c *ui.Context) {
 	p := a.pal
@@ -366,7 +403,7 @@ func (a *app) whaleRanking(c *ui.Context) {
 		}
 		return strings.Contains(strings.ToLower(title+" "+artist), query)
 	}
-	fill, edge := a.cardColors()
+	fill, edge := a.whaleStatsCardColors()
 	if w.ranksKind == "playlists" {
 		list := []whale.PlaylistRow{}
 		if w.statsCache != nil {

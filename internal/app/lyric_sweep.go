@@ -63,7 +63,7 @@ type sweepLayout struct {
 // layoutSweep lays out the words of a line as a RichText of them shows
 // them: wrapped at width, in the font, size, weight and leading given,
 // with the letter spacing of Now Playing's lyrics.
-func layoutSweep(words []lyrics.Word, font ui.Font, width, spacing float32, center bool) *sweepLayout {
+func layoutSweep(words []lyrics.Word, font ui.Font, width, spacing float32, center bool, alignOverride ...ui.Align) *sweepLayout {
 	spans := make([]ui.Span, len(words))
 	text := ""
 	for i, wd := range words {
@@ -71,7 +71,9 @@ func layoutSweep(words []lyrics.Word, font ui.Font, width, spacing float32, cent
 		text += wd.Text
 	}
 	shape := ui.TextShape{Width: width}
-	if center {
+	if len(alignOverride) > 0 {
+		shape.Align = alignOverride[0]
+	} else if center {
 		shape.Align = ui.Center
 	}
 	l := &sweepLayout{

@@ -252,5 +252,5 @@ func spotIn(tracks []netease.Track, s listSpot) (int, time.Duration, bool) {
 
 // resumeList plays pl from where it was left, as the mode is.
 func (a *app) resumeList(pl *netease.Playlist, i int, at time.Duration) {
-	a.pl.PlayQueueAt(pl.Tracks, i, at)
+	a.pl.PlayQueueAt(a.annotateLibrarySource(route{page: pagePlaylist, id: pl.ID}, pl.Tracks, pl.Tracks), i, at)
 }

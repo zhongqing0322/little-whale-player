@@ -47,6 +47,13 @@ func (a *app) libraryScanText(c *ui.Context) string {
 
 // localEmpty says why the page lists nothing, and what to do.
 func (a *app) localEmpty(c *ui.Context, title, body string) {
+	if notice, ok := a.emptyLibraryLanding(); ok {
+		if a.lib.err != "" {
+			notice.description = body
+		}
+		a.classicLibraryLanding(c, notice)
+		return
+	}
 	p := a.pal
 	top, bottom := a.insets(c)
 	ui.Column(c).Grow(1).Padding(top, 0, bottom, 0).Center().Gap(14).Children(func() {

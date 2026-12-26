@@ -15,6 +15,11 @@ import (
 func TestNowPlayingRestoresTransparentSidebar(t *testing.T) {
 	a := transitionPlaylist()
 	a.settings.SidebarAll = true
+	a.settings.BrowseWall = false
+	a.profile = &netease.Profile{UserID: 880077, Nickname: "Synthetic profile"}
+	a.mineCollapsed = false
+	a.playlists[20] = &netease.Playlist{ID: 20, Name: "Playlist 00"}
+	a.playlistAt = map[int64]time.Time{20: time.Now()}
 	a.query, a.savedCollapsed = "saved query", true
 	for i := range 40 {
 		a.mine = append(a.mine, netease.Playlist{ID: int64(i + 20), Name: fmt.Sprintf("Playlist %02d", i)})
@@ -43,11 +48,11 @@ func TestNowPlayingRestoresTransparentSidebar(t *testing.T) {
 	}
 	a.navScroll.Y = 0
 	tt.Frame()
-	if err := tt.Click("最近播放"); err != nil {
+	if err := tt.Click("Playlist 00"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if a.route.page != pageRecent {
+	if a.route != (route{page: pagePlaylist, id: 20}) {
 		t.Fatal("restored sidebar navigation did not handle the click")
 	}
 }

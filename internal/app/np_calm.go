@@ -143,7 +143,9 @@ func (a *app) npCalmCover(c *ui.Context) {
 // npBusy reports whether something in Now Playing is in use: a menu, a
 // dialog or a popover open, or the progress held.
 func (a *app) npBusy() bool {
-	return a.menu.open || a.npScrub.held || a.npScrub.active || a.more.queue.open || a.npCommentsOut()
+	return a.menu.open || a.npScrub.held || a.npScrub.active || a.more.queue.open || a.npCommentsOut() || a.volumeOpen ||
+		(a.npImmersiveActive() && a.npImmersivePanelBusy()) ||
+		(a.more.npStudio.active && !a.more.npStudio.hidden && a.more.npStudio.page == 1)
 }
 
 // npFade fades e as Now Playing calms, and lets the pointer through it once

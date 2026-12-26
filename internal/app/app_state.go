@@ -88,6 +88,7 @@ type settingsView struct {
 	searchBox    ui.Handle
 	searchScroll ui.ScrollState
 	dirty        bool                   // a slider moved, and the settings are not kept yet
+	dirtyKey     string                 // the slider owning the pending save
 	accentDraft  accentPick             // the color well open, and the color it shows
 	fontPick     fontPicker             // the dialog of the system's fonts
 	fontLang     int                    // the language of the fonts the settings show (fontLangs)

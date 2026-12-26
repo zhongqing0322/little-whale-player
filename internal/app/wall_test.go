@@ -17,7 +17,12 @@ import (
 // wallApp is an app showing the wall of a queue of n songs, the at-th
 // playing.
 func wallApp(t *testing.T, n, at int) (*app, *ui.Tester) {
+	return wallStyleApp(t, n, at, true)
+}
+
+func wallStyleApp(t *testing.T, n, at int, grid bool) (*app, *ui.Tester) {
 	a := newTestApp()
+	a.wallState.grid = grid
 	a.settings = defaultSettings()
 	var tracks []netease.Track
 	for i := range n {

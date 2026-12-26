@@ -79,6 +79,7 @@ func (a *app) openSettingsAt(category settingsCategory) {
 
 // changed applies the settings everywhere and keeps them.
 func (a *app) changed() {
+	a.settingsView.dirty, a.settingsView.dirtyKey = false, ""
 	a.settings.save()
 	// Every window, the floating ones too, from their next frame.
 	ui.SetIgnoreReduceMotion(a.settings.IgnoreSystemMotion)
@@ -99,6 +100,9 @@ func (a *app) changed() {
 
 // settingsPanel is the settings, a pane over the window while they are open.
 func (a *app) settingsPanel(c *ui.Context) {
+	if !a.settingsView.open {
+		a.flushSettingsSlider()
+	}
 	w, h := c.Size()
 	ink := a.inkOn(false)
 	a.settingsView.drawn = a.dialogProgress(c, "settings", 0.3, &a.settingsView.open, func(panel ui.Element, _ float32, _ bool) {
@@ -152,6 +156,7 @@ func (a *app) globalGlassDialog(c *ui.Context) {
 				if primaryButton(c.Key("confirm"), "确认开启", nil, a.pal, false).Clicked() {
 					sv.confirmGlass = false
 					a.settings.GlobalGlass = true
+					a.settings.BarFrost = false
 					a.leavePowerSaver()
 					a.changed()
 				}
@@ -177,6 +182,7 @@ func (a *app) settingsSidebar(c *ui.Context) {
 			in := ui.TextInputBase(c.Key("settings-query"), &a.settingsView.query).Bind(&a.settingsView.searchBox).Grow(1).MinWidth(0).
 				FontSize(13).Label("搜索设置").Placeholder("搜索")
 			if in.Changed() {
+				a.flushSettingsSlider()
 				a.settingsView.searchScroll = ui.ScrollState{}
 			}
 			if a.settingsView.query != "" {
@@ -222,6 +228,7 @@ func (a *app) settingsNavItems(c *ui.Context, ink paneInk, searching bool) {
 			ui.Text(c, category.label).FontSize(14).FontWeight(weight)
 		})
 		if button.Clicked() {
+			a.flushSettingsSlider()
 			a.settingsView.tab = settingsCategory(i)
 			a.settingsView.query = ""
 			a.support.page = false
@@ -790,7 +797,11 @@ func (a *app) settingsPage(k *settingsKit, category settingsCategory) {
 }
 
 func (a *app) settingsAccountPage(k *settingsKit) {
-	a.initBili()
+	// The settings search indexes labels; it must not start a private
+	// provider session just to count matches in another category.
+	if !k.probe && !k.searching {
+		a.initBili()
+	}
 	k.group("音乐账号", func() {
 		nickname, avatar := "", ""
 		if a.profile != nil {
@@ -798,7 +809,9 @@ func (a *app) settingsAccountPage(k *settingsKit) {
 		}
 		a.musicAccountRow(k, "netease", "网易云音乐", nickname, avatar, iconNote, a.openLogin, a.askSignOut)
 		a.musicAccountRow(k, "qq", "QQ 音乐", qqName, a.qq.avatar, iconHeadset, a.openQQLogin, a.askQQSignOut)
-		a.loadBiliFolders()
+		if !k.probe && !k.searching {
+			a.loadBiliFolders()
+		}
 		a.musicAccountRow(k, "bilibili", "bilibili", a.bili.profile.Name, a.bili.profile.Face, iconHeadset, a.openBiliLogin, a.signOutBili)
 	})
 	k.group("听歌时长同步", func() {
@@ -952,9 +965,9 @@ func (a *app) settingsPlaybackPage(k *settingsKit) {
 		a.exclusiveRow(k)
 	})
 	k.group("播放方式", func() {
-		k.row("单击歌曲时", "替换列表：播放这首歌所在的整个列表；插播：这首歌插到正在播放的歌后面马上播放，原来的列表不变。搜索结果里的歌总是插播，页头的「播放全部」总是替换列表", func() {
+		k.row("选择歌曲播放时", "传统列表单击歌曲，或在海报选中卡上按播放键：替换列表播放该歌所在的列表；插播只把该曲放到下一首。搜索结果总是插播，播放全部总是替换列表", func() {
 			i := int(b2f(s.ClickAdds))
-			if k.pick("click-adds", "单击歌曲时", &i, "替换列表", "插播") {
+			if k.pick("click-adds", "选择歌曲播放时", &i, "替换列表", "插播") {
 				s.ClickAdds = i == 1
 				a.changed()
 			}
@@ -997,7 +1010,7 @@ func scaleLabel(v float64) string {
 func (a *app) settingsThemeGroup(k *settingsKit) {
 	c, ink, s := k.c, k.ink, &a.settings
 	k.group("主题", func() {
-		k.row("外观", "浅色、深色，或跟着系统切换", func() {
+		k.row("外观", "选歌界面浅色、深色或跟随系统；播放页可独立设置或跟随此主题", func() {
 			modes := []string{"light", "dark", "system"}
 			i := 0
 			for k, m := range modes {
@@ -1016,7 +1029,7 @@ func (a *app) settingsThemeGroup(k *settingsKit) {
 		// One row for where the accent comes from: a color of ours, the
 		// desktop's, the cover's or one of the listener's own, a swatch
 		// each, the one chosen ringed.
-		k.row("主题色", "窗口和侧栏的底色、按钮与高亮都跟着它；也可以"+onSystem("跟随", "主题色")+"、当前歌曲的封面，或自己调一个颜色", func() {
+		k.row("主题色", "选歌界面（播放页颜色独立设置）：窗口和侧栏的底色、按钮与高亮都跟着它；也可以"+onSystem("跟随", "主题色")+"、当前歌曲的封面，或自己调一个颜色", func() {
 			dark := c.Theme().Dark
 			base := paletteFor(c.Theme())
 			cover := s.AccentCover
@@ -1420,6 +1433,30 @@ func (a *app) settingsAboutPage(k *settingsKit) {
 	a.whaleUpdateSettings(k)
 }
 
+// Only the control owning the current drag may commit on release. An
+// unrelated visible slider must not write the settings on every frame.
+func (a *app) commitSettingsSlider(slider ui.Element, key string) {
+	v := &a.settingsView
+	if slider.Changed() {
+		if v.dirty && v.dirtyKey != key {
+			a.flushSettingsSlider()
+		}
+		v.dirty, v.dirtyKey = true, key
+		a.redraw()
+	}
+	if v.dirty && v.dirtyKey == key && !slider.Pressed() {
+		a.flushSettingsSlider()
+	}
+}
+func (a *app) flushSettingsSlider() {
+	v := &a.settingsView
+	if !v.dirty {
+		return
+	}
+	v.dirty, v.dirtyKey = false, ""
+	a.settings.save()
+}
+
 // settingSlider is a slider of a setting, from 0 to 1, with how far it is
 // said beside it. It keeps the settings as the pointer lets go, rather than
 // at each step of a drag.
@@ -1430,15 +1467,8 @@ func (a *app) settingSlider(c *ui.Context, label string, v *float64, on bool, in
 	}
 	ui.Row(c).Gap(10).AlignItems(ui.Center).Opacity(opacity).Children(func() {
 		s := ui.SliderBase(c.Key("slider"), v, 0, 1).Width(200).Height(22).Step(0.01).FocusRing(false).Label(label).Disabled(!on).Cursor(ui.CursorPointer)
-		if s.Changed() {
-			a.settingsView.dirty = true
-			a.redraw()
-		}
+		a.commitSettingsSlider(s, label)
 		held := s.Pressed()
-		if a.settingsView.dirty && !held {
-			a.settingsView.dirty = false
-			a.settings.save()
-		}
 		thick := float32(4)
 		if s.Hovered() || held {
 			thick = 5

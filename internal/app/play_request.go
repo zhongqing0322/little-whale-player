@@ -40,6 +40,7 @@ func (a *app) playWanted(id int64) {
 	req := a.playlistPlay.req
 	a.playlistPlay = nil
 	if pl := a.playlists[id]; pl != nil && a.acceptPlay(req) {
-		a.pl.PlayQueue(pl.Tracks, firstPlayable(pl.Tracks))
+		tracks := a.annotateLibrarySource(route{page: pagePlaylist, id: id}, pl.Tracks, pl.Tracks)
+		a.pl.PlayQueue(tracks, firstPlayable(tracks))
 	}
 }

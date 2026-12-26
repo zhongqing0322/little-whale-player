@@ -5,35 +5,50 @@ import (
 	"time"
 )
 
-// Now Playing has a button for full screen, beside the window's buttons.
+// Fullscreen stays a real action in the proximity header, not an
+// always-visible old titlebar button.
 func TestNowPlayingHasFullScreenButton(t *testing.T) {
-	_, tt, _ := coverApp(t)
+	a, tt, _ := coverApp(t)
+	tt.Move(550, 400)
+	settle(tt)
+	if _, ok := tt.Find("全屏 (F11)"); ok {
+		t.Fatal("fullscreen action remained in the idle old titlebar")
+	}
+	tt.Move(850, 6)
+	settle(tt)
 	if _, ok := tt.Find("全屏 (F11)"); !ok {
-		t.Fatal("no full screen button in Now Playing")
+		t.Fatal("no real fullscreen action near the top edge")
+	}
+	if err := tt.Click("全屏 (F11)"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if !a.npFull {
+		t.Fatal("fullscreen action did not affect window state")
 	}
 }
 
-// The first time Now Playing opens in a run, a bubble tells of F11, and
-// goes after a while, not to come back as Now Playing opens again.
-func TestFullScreenHintOnce(t *testing.T) {
+func TestNoOldFullScreenHintOnFirstEntryOrReopen(t *testing.T) {
 	a, tt, _ := coverApp(t)
-	a.fullHintAt = time.Time{} // a run that has not shown it yet
-	tt.Frame()
-	tt.Advance(500 * time.Millisecond)
-	if !tt.HasText("按 F11 全屏，Esc 退出") {
-		t.Fatal("no F11 hint as Now Playing first opened")
-	}
-	tt.Advance(fullHintFor + time.Second)
-	tt.Frame()
-	if tt.HasText("按 F11 全屏，Esc 退出") {
-		t.Fatal("the F11 hint stayed")
-	}
-	a.nowPlaying = false
-	tt.Advance(time.Second)
-	a.nowPlaying = true
-	tt.Advance(time.Second)
-	if tt.HasText("按 F11 全屏，Esc 退出") {
-		t.Fatal("the F11 hint came back in the same run")
+	a.fullHintAt = time.Time{}
+	for _, open := range []bool{true, false, true} {
+		a.nowPlaying = open
+		tt.Move(500, 350)
+		tt.Advance(time.Second)
+		tt.Frame()
+		if tt.HasText("按 F11 全屏，Esc 退出") || tt.HasText("按 F11 全屏, Esc 退出") || tt.HasText("按 F11 全屏，Esc退出") {
+			t.Fatal("the obsolete long first-run hint was rendered")
+		}
+		if open {
+			if _, ok := tt.Find("返回"); ok {
+				t.Fatal("default return should auto-hide")
+			}
+			tt.Move(32, 32)
+			settle(tt)
+			if r, ok := tt.Find("返回"); !ok || r.W <= 0 {
+				t.Fatal("no actual return button on approach")
+			}
+		}
 	}
 }
 

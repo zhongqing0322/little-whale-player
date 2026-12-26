@@ -48,13 +48,14 @@ type artCache struct {
 	// gone are the covers dropped, for as long as something else holds
 	// them: Now Playing keeps the cover it shows, which comes back as it
 	// was rather than loading again.
-	gone  map[string]weak.Pointer[artwork]
-	busy  map[string]bool
-	sem   chan struct{}
-	post  func(func())
-	now   func() time.Time
-	size  int // the bytes the covers in art keep
-	limit int
+	gone             map[string]weak.Pointer[artwork]
+	busy             map[string]bool
+	sem              chan struct{}
+	post             func(func())
+	now              func() time.Time
+	size             int // the bytes the covers in art keep
+	limit            int
+	wallRecoveryUsed bool // main-thread: this cache enabled immutable wall art
 	// adds counts the covers put in, for sweepGone to look now and then.
 	adds int
 	// disk keeps the bytes fetched, for them to come back without the
@@ -152,7 +153,41 @@ func (c *artCache) getSticker(url string, animate bool) *artwork {
 	return c.getArtwork(url, false, true, animate)
 }
 
+// getWall opts only the cover-wall's immutable artworks into the local
+// MyGo recovery path. Other rows, avatars, stickers, video, and player
+// images retain their existing cache semantics.
+func (c *artCache) getWall(url string) *artwork {
+	return c.getArtworkFor(url, false, false, false, true)
+}
 func (c *artCache) getArtwork(url string, backdrop, sticker, animate bool) *artwork {
+	return c.getArtworkFor(url, backdrop, sticker, animate, false)
+}
+func (c *artCache) enableWallArt(a *artwork, prepublish bool) {
+	if a == nil || a.bmp == nil || a.sticker != nil {
+		return
+	}
+	// When loading on a worker this Bitmap is not yet published, so
+	// building the tiny same-source fallback is safe off the UI thread.
+	// An earlier non-wall cover is opted in without blocking resampling.
+	if b, ok := any(a.bmp).(interface {
+		EnableWallAsyncRestore(func(func()), bool)
+		WallAsyncEnabled() bool
+	}); ok {
+		b.EnableWallAsyncRestore(c.post, prepublish)
+		if !prepublish && b.WallAsyncEnabled() {
+			c.wallRecoveryUsed = true
+		}
+	}
+}
+func (c *artCache) trimWallRecovery() {
+	if !c.wallRecoveryUsed {
+		return
+	}
+	if b, ok := any(&ui.Bitmap{}).(interface{ TrimWallRestoreCaches() }); ok {
+		b.TrimWallRestoreCaches()
+	}
+}
+func (c *artCache) getArtworkFor(url string, backdrop, sticker, animate, wall bool) *artwork {
 	if url == "" {
 		return nil
 	}
@@ -166,6 +201,9 @@ func (c *artCache) getArtwork(url string, backdrop, sticker, animate bool) *artw
 	if a, ok := c.art[key]; ok {
 		if !a.failed || now.Before(a.retryAt) {
 			a.used = now
+			if wall {
+				c.enableWallArt(a, false)
+			}
 			return a
 		}
 		delete(c.art, key)
@@ -176,6 +214,9 @@ func (c *artCache) getArtwork(url string, backdrop, sticker, animate bool) *artw
 		if !a.failed || now.Before(a.retryAt) {
 			a.used = now
 			c.add(key, a)
+			if wall {
+				c.enableWallArt(a, false)
+			}
 			return a
 		}
 	}
@@ -186,6 +227,9 @@ func (c *artCache) getArtwork(url string, backdrop, sticker, animate bool) *artw
 	go func() {
 		c.sem <- struct{}{}
 		a, err := loadArtVia(c.disk, url, backdrop, sticker, animate)
+		if err == nil && wall {
+			c.enableWallArt(a, true)
+		}
 		<-c.sem
 		c.post(func() {
 			delete(c.busy, key)
@@ -196,6 +240,12 @@ func (c *artCache) getArtwork(url string, backdrop, sticker, animate bool) *artw
 			}
 			a.used = c.now()
 			c.add(key, a)
+			if wall {
+				c.enableWallArt(a, false)
+				if c.limit == hiddenArtLimit {
+					c.trimWallRecovery()
+				}
+			}
 			// Shown by the frame post draws, the cover drops its pixels,
 			// which its data decodes again if they are needed.
 			if a.sticker == nil {
@@ -248,10 +298,22 @@ func artOf(b []byte, url string, backdrop, sticker, animate bool) (*artwork, err
 	if sticker && isWebPSticker(b) {
 		return decodeWebPStickerFrames(b, 1)
 	}
+	var bmp *ui.Bitmap
+	var img image.Image
+	var err error
 	if _, n := netease.LocalSize(url); n > 0 {
-		b = thumbnail(b, n)
+		// The resize already produced decoded pixels. Keep the encoded
+		// JPEG for MyGo's release/re-upload mechanism, but derive its
+		// palette from the scaled image instead of decoding it a second
+		// time. The displayed bitmap still decodes the same JPEG bytes.
+		b, img = thumbnailPrepared(b, n)
+		if img != nil {
+			bmp, err = ui.DecodeBitmap(b)
+		}
 	}
-	bmp, img, err := decodeArt(b)
+	if img == nil {
+		bmp, img, err = decodeArt(b)
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -271,18 +333,22 @@ func artOf(b []byte, url string, backdrop, sticker, animate bool) (*artwork, err
 // quickly as a row comes back into view. Already small, or not a picture
 // it reads, it stays as it is.
 func thumbnail(b []byte, n int) []byte {
+	data, _ := thumbnailPrepared(b, n)
+	return data
+}
+func thumbnailPrepared(b []byte, n int) ([]byte, image.Image) {
 	still := stillCover(b)
 	cfg, _, err := image.DecodeConfig(bytes.NewReader(still))
 	if err != nil || cfg.Width <= n && cfg.Height <= n {
-		return b
+		return b, nil
 	}
 	img, _, err := image.Decode(bytes.NewReader(still))
 	if err != nil {
-		return b
+		return b, nil
 	}
 	w, h := img.Bounds().Dx(), img.Bounds().Dy()
 	if w <= n && h <= n || w <= 0 || h <= 0 {
-		return b
+		return b, nil
 	}
 	tw, th := n, max(1, h*n/w)
 	if h > w {
@@ -292,9 +358,9 @@ func thumbnail(b []byte, n int) []byte {
 	xdraw.CatmullRom.Scale(out, out.Bounds(), img, img.Bounds(), xdraw.Src, nil)
 	var buf bytes.Buffer
 	if err := jpeg.Encode(&buf, out, &jpeg.Options{Quality: 90}); err != nil {
-		return b
+		return b, nil
 	}
-	return buf.Bytes()
+	return buf.Bytes(), out
 }
 
 // decodeArt decodes a cover twice: as a bitmap, which keeps the data to

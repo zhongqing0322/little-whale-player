@@ -242,7 +242,7 @@ func (a *app) pageImageRows(k *settingsKit) {
 			g.open = true
 		}
 	}
-	k.rowOf(settingRow{label: "自定义背景", desc: "用自己的图片作为主界面的背景，铺在侧栏和页面后面；播放页仍用封面", opens: o}, func() {
+	k.rowOf(settingRow{label: "自定义背景", desc: "用自己的图片作为经典列表及共享详情页的背景；海报墙的封面不受遮挡，播放页背景在「播放页」独立设置", opens: o}, func() {
 		bg := ui.Color{}
 		if o.hovered {
 			bg = k.ink.hover

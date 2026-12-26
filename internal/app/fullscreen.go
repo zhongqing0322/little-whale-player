@@ -17,6 +17,9 @@ var (
 
 // setNpFull puts the main window in full screen, or takes it out.
 func (a *app) setNpFull(v bool) {
+	if !v {
+		a.chrome.wallFull = false
+	}
 	if a.npFull == v {
 		return
 	}
@@ -59,14 +62,14 @@ func (a *app) fullScreenButton(c *ui.Context, shown bool) {
 	if a.npFull {
 		icon, label = iconLeaveFull, "退出全屏 (Esc)"
 	}
-	right := c.TitleBar().Right + 14
+	right := a.captionInset(c) + 14
 	reveal(ui.Row(c.Key("full-reveal")).Absolute().Top(0).Right(right).Height(topBar(c)).Gap(npTopGap).AlignItems(ui.Center), shown || hint).Children(func() {
-		if iconButton(c.Key("full"), icon, 18, white.Alpha(0.7), label).Clicked() {
+		if iconButton(c.Key("full"), icon, 18, a.npForegroundInk().Alpha(0.7), label).Clicked() {
 			a.setNpFull(!a.npFull)
 		}
 		// The settings at the corner, as on the main window: those of
 		// the tab showing (#111, whose pure music had no way there).
-		gear := iconButton(c.Key("np-settings"), iconSettings, 18, white.Alpha(0.7), "设置")
+		gear := iconButton(c.Key("np-settings"), iconSettings, 18, a.npForegroundInk().Alpha(0.7), "设置")
 		if gear.Clicked() {
 			a.growFrom("settings", gear, 14)
 			a.openSettingsAt(npSettingsFor(a.npPane))

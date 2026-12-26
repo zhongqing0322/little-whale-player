@@ -276,7 +276,7 @@ func TestNowPlayingCoverGoesAndComesBack(t *testing.T) {
 	url := "https://example.com/album.jpg"
 	markArt(a, url, 120)
 	a.art.add(netease.Sized(url, 600)+"#backdrop", a.art.peek(netease.Sized(url, 120)))
-	tr := netease.Track{ID: 1, Name: "被神明写的歌", Duration: 180000}
+	tr := netease.Track{ID: 1, ProgramID: 1, Name: "被神明写的歌", Duration: 180000}
 	tr.Album.PicURL = url
 	a.pl.Cue([]netease.Track{tr})
 	tt := ui.NewTester(a.view, 1100, 760)

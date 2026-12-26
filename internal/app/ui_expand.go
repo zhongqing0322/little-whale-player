@@ -55,6 +55,20 @@ func lerpRect(a, b ui.Rect, k float32) ui.Rect {
 	return ui.Rect{X: lerp(a.X, b.X, k), Y: lerp(a.Y, b.Y, k), W: lerp(a.W, b.W, k), H: lerp(a.H, b.H, k)}
 }
 
+// A wide studio sleeve lifts out of the bar before gaining its full size.
+// Interpolating top-left and size at the same speed makes that large sleeve
+// appear to swell in the bar. Both the image and its caster use this curve.
+func (a *app) npCoverFlightRect(from, to ui.Rect, k float32) ui.Rect {
+	if !a.more.npStudio.active || to.W < from.W*3 {
+		return lerpRect(from, to, k)
+	}
+	lift := k + .40*k*(1-k)
+	grow := k - .30*k*(1-k)
+	w, h := lerp(from.W, to.W, grow), lerp(from.H, to.H, grow)
+	cx, cy := lerp(from.X+from.W/2, to.X+to.W/2, lift), lerp(from.Y+from.H/2, to.Y+to.H/2, lift)
+	return ui.Rect{X: cx - w/2, Y: cy - h/2, W: w, H: h}
+}
+
 // easeRange is 0 up to from and 1 from to, smoothly between.
 func easeRange(k, from, to float32) float32 {
 	t := clamp01((k - from) / (to - from))
@@ -71,7 +85,7 @@ const (
 
 // npFlying reports whether what stays is on its way, drawn by flights.
 func (a *app) npFlying() bool {
-	return a.motion == motionFull && a.npK > 0 && a.npK < 1 && a.barSpot.cover.W > 0 && a.npSpot.cover.W > 0
+	return !a.npSimpleTransition && !a.npImmersiveActive() && a.motion == motionFull && a.npK > 0 && a.npK < 1 && a.barSpot.cover.W > 0 && a.npSpot.cover.W > 0
 }
 
 // npTitleFlying reports whether flights owns the song title this frame.
@@ -103,7 +117,7 @@ func (a *app) flights(c *ui.Context, tr *netease.Track, k float32) {
 	s := a.npCoverScale
 	land := to.cover
 	land = ui.Rect{X: land.X + land.W*(1-s)/2, Y: land.Y + land.H*(1-s)/2, W: land.W * s, H: land.H * s}
-	cover := lerpRect(from.cover, land, k)
+	cover := a.npCoverFlightRect(from.cover, land, k)
 	radius := lerp(from.radius, to.radius, k)
 	bmp := bitmap(a.art.get(netease.Sized(tr.Album.PicURL, 600), true))
 	if bmp == nil {
@@ -165,7 +179,7 @@ func (a *app) npFlightShadow(c *ui.Context, k float32) {
 	// Scaling this caster by s follows the image's existing flight rectangle.
 	start := from.cover
 	start = ui.Rect{X: start.X + start.W*(1-1/s)/2, Y: start.Y + start.H*(1-1/s)/2, W: start.W / s, H: start.H / s}
-	r := lerpRect(start, to.cover, k)
+	r := a.npCoverFlightRect(start, to.cover, k)
 	shadow := ui.Box(c.Key("fly-cover-shadow")).Absolute().Left(r.X).Top(r.Y).Size(r.W, r.H).
 		Radius(lerp(from.radius/s, 14, k)).PassThrough().Opacity(b2f(a.npFlying())).
 		Shadow(0, 30, 60, -12, ui.RGBA(0, 0, 0, 0.55))

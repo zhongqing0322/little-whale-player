@@ -13,57 +13,112 @@ import (
 	"netease-music-mygo/internal/netease"
 )
 
-// The arc keeps the sung line in the middle of the window and tilted rows still seek after reflow.
-func TestLyricPerspectiveSeeksAfterReflow(t *testing.T) {
+// Still mounts exactly the previous, current and next timed lines. The
+// old arc preference remains stored, but cannot move the new central
+// scene. The native adjacent-line targets must seek after a reflow, font
+// change and translation toggle, including first and last boundary rows.
+func TestStillLyricAdjacentSeeksAfterReflow(t *testing.T) {
 	a := newTestApp()
 	a.settings = defaultSettings()
 	a.settings.LyricPerspective = true
-	// Left still it would calm, and a click would only wake it.
+	a.settings.LyricTrans = true
 	a.settings.NpCalm = false
+	a.settings.Motion = "full"
 	a.nowPlaying = true
-	a.pl.Cue([]netease.Track{{ID: 1, Name: "x", Duration: 60000}})
-	a.pl.SetLyrics(lyrics.Build("[00:00]第一句歌词\n[00:05]第二句歌词\n[00:10]最后一句歌词", "[00:10]翻译", ""))
+	a.pl.Cue([]netease.Track{{ID: 880044, Name: "原创静默歌词测试", Duration: 60000}})
+	names := []string{"第一句歌词", "第二句歌词", "第三句歌词", "最后一句歌词"}
+	a.pl.SetLyrics(lyrics.Build("[00:00]第一句歌词\n[00:05]第二句歌词\n[00:10]第三句歌词\n[00:15]最后一句歌词", "[00:05]第二句翻译\n[00:10]第三句翻译", ""))
 	tt := ui.NewTester(a.view, 1100, 760)
-	tt.SetScale(0.25) // Geometry and input stay in DIPs; render fewer pixels.
-	settle := func() {
-		tt.Frame()
-		tt.Advance(2 * time.Second)
-		tt.Frame()
-	}
-	checkFocus := func(text string, height float32) {
+	tt.SetScale(.25) // fewer physical pixels; hit geometry remains in DIPs.
+	settle := func() { tt.Frame(); tt.Advance(time.Second); tt.Frame() }
+	frame := func(index int, w, h float32) ui.Rect {
 		t.Helper()
 		settle()
-		line, ok := tt.Find(text)
-		if !ok || abs32(line.Y+line.H/2-height*0.53) > 3 {
-			t.Fatalf("%q did not settle in the lyric band: %+v", text, line)
+		var active ui.Rect
+		visible := 0
+		for i, text := range names {
+			r, ok := tt.Find(text)
+			expected := i >= index-1 && i <= index+1
+			if ok != expected {
+				t.Fatalf("index=%d unexpectedly mounted %q: %v", index, text, ok)
+			}
+			if !ok {
+				continue
+			}
+			visible++
+			if r.W <= 0 || r.H <= 0 || abs32(r.X+r.W/2-w/2) > 2 || r.Y < 0 || r.Y+r.H > h+1 {
+				t.Fatalf("centered adjacent line out of native viewport %q %+v", text, r)
+			}
+			if i == index {
+				active = r
+			}
 		}
+		if visible < 2 || visible > 3 || active.Y+active.H/2 < h*.30 || active.Y+active.H/2 > h*.62 {
+			t.Fatalf("active line not in Still center: index=%d active=%+v visible=%d", index, active, visible)
+		}
+		if index > 0 {
+			prev, _ := tt.Find(names[index-1])
+			if prev.Y+prev.H > active.Y+.5 || prev.W >= active.W-1 {
+				t.Fatalf("previous line overlaps or dominates current: %+v %+v", prev, active)
+			}
+		}
+		if index+1 < len(names) {
+			next, _ := tt.Find(names[index+1])
+			if next.Y < active.Y+active.H-.5 || next.W >= active.W-1 {
+				t.Fatalf("next line overlaps or dominates current: %+v %+v", next, active)
+			}
+		}
+		return active
 	}
-	seek := func(text string, want time.Duration) {
+	seek := func(index int) {
 		t.Helper()
 		settle()
-		if err := tt.Click(text); err != nil {
+		if err := tt.Click(names[index]); err != nil {
 			t.Fatal(err)
 		}
-		if pos := a.pl.Position(); pos != want {
-			t.Fatalf("clicking %q sought to %v, want %v", text, pos, want)
+		if want := time.Duration(index*5) * time.Second; a.pl.Position() != want {
+			t.Fatalf("native adjacent click %q sought %v, want %v", names[index], a.pl.Position(), want)
 		}
 	}
-	checkFocus("第一句歌词", 760)
-	seek("最后一句歌词", 10*time.Second)
-	tt.SetSize(1300, 860)
-	checkFocus("最后一句歌词", 860)
-	seek("第二句歌词", 5*time.Second)
-	a.settings.LyricScale = 1.5
-	a.settings.LyricTrans = false
-	seek("最后一句歌词", 10*time.Second)
-	a.settings.LyricTilt = 0
-	settle()
-	last, ok := tt.Find("最后一句歌词")
-	if !ok || last.Y+last.H/2 >= 860*0.53-20 {
-		t.Fatalf("zero tilt did not return the active line to the flat list: %+v", last)
+	frame(0, 1100, 760)
+	seek(1)
+	frame(1, 1100, 760)
+	if _, ok := tt.Find("第二句翻译"); !ok {
+		t.Fatal("current translation missing")
 	}
-	a.settings.LyricTilt = 0.8
-	checkFocus("最后一句歌词", 860)
+	tt.SetSize(1300, 860)
+	frame(1, 1300, 860)
+	seek(2)
+	frame(2, 1300, 860)
+	if _, ok := tt.Find("第三句翻译"); !ok {
+		t.Fatal("translation lost at reflow")
+	}
+	a.settings.LyricTrans = false
+	base := frame(2, 1300, 860)
+	if _, ok := tt.Find("第三句翻译"); ok {
+		t.Fatal("translation toggle not reflected in actual rows")
+	}
+	a.settings.LyricScale = 1.5
+	larger := frame(2, 1300, 860)
+	if larger.H <= base.H*1.15 {
+		t.Fatalf("actual current lyric typography not larger: %+v -> %+v", base, larger)
+	}
+	// Legacy tilt is not this scene's layout, but its setting stays
+	// available/persisted for older presentation code.
+	a.settings.LyricTilt = 0
+	flat := frame(2, 1300, 860)
+	a.settings.LyricTilt = .8
+	still := frame(2, 1300, 860)
+	if abs32(flat.Y-still.Y) > 1 || abs32(flat.H-still.H) > 1 {
+		t.Fatal("legacy tilt moved fixed centered Still lyrics")
+	}
+	seek(3)
+	frame(3, 1300, 860)
+	seek(2)
+	frame(2, 1300, 860)
+	if a.pl.Playing() {
+		t.Fatal("silent adjacent-seek exercise began playback")
+	}
 }
 
 // Old settings keep the original arc, and setting either slider to zero

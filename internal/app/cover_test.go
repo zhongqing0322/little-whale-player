@@ -161,7 +161,7 @@ func TestCoverTiltTransitionsOnNowPlayingToggle(t *testing.T) {
 	markArt(a, url, 120)
 	markArt(a, url, 600)
 	a.art.add(netease.Sized(url, 600)+"#backdrop", a.art.peek(netease.Sized(url, 120)))
-	tr := netease.Track{ID: 1, Name: "NIB", Duration: 180000}
+	tr := netease.Track{ID: 1, ProgramID: 1, Name: "NIB", Duration: 180000}
 	tr.Album.PicURL = url
 	a.pl.Cue([]netease.Track{tr})
 	a.nowPlaying = true

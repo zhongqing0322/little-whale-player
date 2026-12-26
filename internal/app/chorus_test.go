@@ -239,39 +239,87 @@ func TestChorusFadeFrames(t *testing.T) {
 	}
 }
 
-// Opening Now Playing out of the player bar, and closing it, the choruses
-// fly with the progress, stretching as it does, rather than leave with the
-// bar and show up at once when the view is there (#94).
-func TestChorusFliesWithNowPlaying(t *testing.T) {
-	a := playerBarLayoutApp()
-	a.settings.ChorusMarks = true
-	a.motion = motionFull
+// The Still lyrics page no longer has a duplicate flying progress bar.
+// Its real chorus segments and hover action must survive the actual
+// animated handover to the new player and the return to the browse bar.
+// The separate TestStillChorusRetainsRealMarksAndHover compares painted
+// pixels with the marks turned off; here exercise full-motion entry/exit.
+func TestChorusStillHandoverWithNowPlaying(t *testing.T) {
+	a, tt := sharedBrowseFixture(t, false)
+	a.settings.Motion = "full"
 	a.settings.NpCalm = false
+	a.settings.ChorusMarks = true
+	a.settings.NpLight = false
+	a.pl.Cue([]netease.Track{{ID: 880043, Name: "Offline repeated lyric exercise", Duration: 90000}})
 	a.pl.SetLyrics(chorusLyrics())
-	tt := ui.NewTester(a.view, 1200, 780)
-	run := func(n int, step time.Duration) {
-		for range n {
-			tt.Advance(step)
-			tt.Frame()
-		}
+	a.pl.Seek(0)
+	settle(tt)
+	want := takeSharedStillSnapshot(a)
+	segments, _ := a.choruses(tt.Now())
+	if len(segments) != 3 {
+		t.Fatalf("synthetic chorus count %d", len(segments))
 	}
-	run(10, 100*time.Millisecond)
 	for _, open := range []bool{true, false} {
-		a.nowPlaying = open
-		flew := false
-		for range 40 {
-			run(1, 16*time.Millisecond)
-			if a.npFlying() && a.npK > 0.1 && a.npK < 0.9 {
-				if a.npScrub.flownChoruses == 0 {
-					t.Fatalf("open=%v: at %.2f of the way the progress flies without its choruses", open, a.npK)
-				}
-				flew = true
+		if open {
+			if err := tt.Click("打开正在播放"); err != nil {
+				t.Fatal(err)
+			}
+		} else {
+			tt.Key(0, ui.KeyBack)
+		}
+		tt.Frame()
+		moving := false
+		for range 23 {
+			tt.Advance(16 * time.Millisecond)
+			tt.Frame()
+			if a.npFlying() {
+				t.Fatal("old duplicate flight leaked into Still scene")
+			}
+			if a.npK > .1 && a.npK < .9 {
+				moving = true
+			}
+			got, _ := a.choruses(tt.Now())
+			if !slices.Equal(got, segments) {
+				t.Fatal("transition lost real chorus segments")
 			}
 		}
-		if !flew {
-			t.Fatalf("open=%v: nothing flew", open)
+		if !moving {
+			t.Fatalf("open=%v: no animated Still handover", open)
+		}
+		settle(tt)
+		if a.nowPlaying != open || a.pl.Playing() {
+			t.Fatal("handover changed active scene or playback")
+		}
+		progress, ok := tt.Find("播放进度")
+		if !ok || progress.W < 40 || progress.H <= 0 {
+			t.Fatal("actual progress control missing after handover", progress)
+		}
+		if open {
+			if !a.npImmersiveActive() || a.npK != 1 {
+				t.Fatal("not the real Still lyrics page")
+			}
+			// Hover opens the normal capsule, so re-read its real
+			// geometry before pointing at the actual marked time.
+			tt.Move(progress.X+progress.W*.2, progress.Y+progress.H/2)
+			dockSettle(tt)
+			for range 3 {
+				progress, ok = tt.Find("播放进度")
+				if !ok {
+					t.Fatal("expanded progress missing")
+				}
+				x0, x1, ok := chorusSpan(segments[0], progress.X, progress.W, a.pl.Duration().Seconds())
+				if !ok {
+					t.Fatal("invalid actual chorus span")
+				}
+				tt.Move((x0+x1)/2, progress.Y+progress.H/2)
+				settle(tt)
+			}
+			if a.npScrub.chorusNamed != segments[0] {
+				t.Fatal("actual Still progress hover lost chorus mark")
+			}
 		}
 	}
+	assertSharedStillSnapshot(t, a, want)
 }
 
 // The choruses of the flight hand over to the scrubber at either end
@@ -293,8 +341,8 @@ func TestFlyChorusHandsOver(t *testing.T) {
 	}
 }
 
-// With NM_FRAMES set, saves Now Playing opening out of the player bar and
-// closing into it, every 40 ms, its choruses on the flying progress.
+// With NM_FRAMES set, saves the actual Now Playing entrance and exit,
+// every 40 ms, including chorus marks on the real progress controls.
 func TestChorusNowPlayingFrames(t *testing.T) {
 	dir := os.Getenv("NM_FRAMES")
 	if dir == "" {

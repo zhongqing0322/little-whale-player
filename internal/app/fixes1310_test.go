@@ -158,14 +158,13 @@ func TestCoversKeptOnDisk(t *testing.T) {
 	}
 }
 
-// The sidebar lists what the listener chose, in their order: hidden from
-// its own menu, the entry goes; 为你推荐 cannot be; an order saved before
-// an entry was added keeps it, where it comes by default.
+// The shared book honors the listener's second-level choices instead
+// of the obsolete flat sidebar. Primary statistics stays fixed.
 func TestSidebarAsChosen(t *testing.T) {
-	a := newTestApp()
-	a.settings = defaultSettings()
-	tt := ui.NewTester(a.view, 1200, 800)
-	tt.Frame()
+	a, tt := sharedBrowseFixture(t, true)
+	a.route = browseLanding(browseNetease)
+	settle(tt)
+	settle(tt)
 	if _, ok := tt.Find("排行榜"); !ok {
 		t.Fatal("no 排行榜 to start with")
 	}
@@ -179,48 +178,43 @@ func TestSidebarAsChosen(t *testing.T) {
 	if _, ok := tt.Find("排行榜"); ok || a.settings.sideOn("charts") {
 		t.Error("排行榜 still shown")
 	}
-	a.setSideShown("home", false)
-	if !a.settings.sideOn("home") {
-		t.Error("为你推荐 hidden")
+	a.setSideShown("whale-stats", false)
+	if !a.settings.sideOn("whale-stats") {
+		t.Fatal("global primary statistics was hidden")
 	}
-	// Its menu offers no hiding, only editing, which opens the settings
-	// with the list open.
-	tt.Frame()
 	if err := tt.RightClick("为你推荐"); err != nil {
 		t.Fatal(err)
 	}
 	if err := chooseItem(tt, "编辑侧栏…"); err != nil {
 		t.Fatal(err)
 	}
-	if !a.settingsView.open || a.settingsView.tab != settingsHome || !a.sideDrawer {
-		t.Errorf("settings open %v at %d, list open %v", a.settingsView.open, a.settingsView.tab, a.sideDrawer)
+	settle(tt)
+	if !a.settingsView.open || a.settingsView.tab != settingsHome || !a.sideDrawer || a.sideSort.source != browseNetease {
+		t.Errorf("settings did not open actual source directory: %v %d %v %v", a.settingsView.open, a.settingsView.tab, a.sideDrawer, a.sideSort.source)
 	}
 
-	// An order kept from before 我的专辑 was known puts it after 收藏的歌单.
+	// A previously saved order accepts new items after their predecessor.
 	s := settings{SideOrder: []string{"recent", "home", "mine", "saved", "fm"}}
 	order := s.sideOrder()
-	if len(order) != len(sideItems) || order[0] != "recent" || slices.Index(order, "albums") != slices.Index(order, "saved")+1 {
+	if len(order) != len(sideItems) || !slices.Equal(slices.DeleteFunc(slices.Clone(order), func(id string) bool { return !slices.Contains(s.SideOrder, id) }), s.SideOrder) || slices.Index(order, "albums") != slices.Index(order, "saved")+1 {
 		t.Errorf("order %v", order)
 	}
 
-	// Reordered, the hidden stay where they were.
+	// Reordering visible local rows cannot disturb hidden rows or the
+	// other source. Default-folding still applies on the next launch.
 	b := newTestApp()
 	b.settings = defaultSettings()
-	b.settings.SideHidden = []string{"podcasts"}
-	shown := []string{}
-	for _, id := range b.settings.sideOrder() {
-		if b.settings.sideOn(id) {
-			shown = append(shown, id)
-		}
-	}
-	shown[0], shown[1] = shown[1], shown[0] // 私人 FM over 为你推荐
-	b.sideReorder(shown)
+	before := b.settings.sideOrder()
+	net := b.settings.bookSideIDs(browseNetease)
+	shown := slices.DeleteFunc(b.settings.bookSideIDs(browseLocal), func(id string) bool { return !b.settings.sideOn(id) })
+	shown[0], shown[1] = shown[1], shown[0]
+	b.sideReorder(browseLocal, shown)
 	got := b.settings.sideOrder()
-	if got[0] != "fm" || got[1] != "home" || got[3] != "podcasts" {
+	if got[0] != "whale-favorites" || got[1] != "whale-local" ||
+		slices.Index(got, "recent") != slices.Index(before, "recent") ||
+		!slices.Equal(net, b.settings.bookSideIDs(browseNetease)) {
 		t.Errorf("reordered %v", got)
 	}
-
-	// Folded by default, a group starts folded.
 	b.setSideFolded("mine", true)
 	c := newTestApp()
 	c.settings = b.settings

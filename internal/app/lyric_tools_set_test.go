@@ -75,11 +75,15 @@ func TestNowPlayingSettingsAtTheCorner(t *testing.T) {
 	for _, tc := range []struct {
 		pane int
 		want settingsCategory
-	}{{paneLyrics, settingsLyrics}, {paneStage, settingsLyrics}, {paneQueue, settingsNowPlaying}} {
+	}{{paneLyrics, settingsLyrics}, {paneStage, settingsLyrics}, {paneProgram, settingsNowPlaying}} {
 		a := newTestApp()
 		a.settings = defaultSettings()
 		a.settings.NpCalm = false
-		a.pl.Cue([]netease.Track{{ID: 1, Name: "纯音乐", Duration: 180000}})
+		tr := netease.Track{ID: 1, Name: "纯音乐", Duration: 180000}
+		if tc.pane == paneProgram {
+			tr.ProgramID = 1
+		}
+		a.pl.Cue([]netease.Track{tr})
 		a.pl.SetLyrics(nil)
 		a.nowPlaying = true
 		a.npPane = tc.pane
@@ -88,7 +92,7 @@ func TestNowPlayingSettingsAtTheCorner(t *testing.T) {
 			settle(tt)
 		}
 		a.npPointer = true
-		tt.Move(600, 400)
+		tt.Move(980, 6)
 		settle(tt)
 		gear, ok := tt.Find("设置")
 		full, fullOK := tt.Find("全屏 (F11)")

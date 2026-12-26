@@ -84,7 +84,14 @@ func (a *app) whaleSongPage(c *ui.Context, title, empty string, tracks []netease
 func (a *app) whaleLibraryPage(c *ui.Context) {
 	if a.whaleReady(c) {
 		a.loadLibrary(false)
-		a.whaleSongPage(c, "本地音乐", "曲库里还没有歌曲", a.whaleLibraryTracks(), true)
+		tracks := a.whaleLibraryTracks()
+		if scanning, _, _ := a.scanningLibrary(); len(tracks) == 0 && !scanning && a.lib.err == "" {
+			if notice, ok := a.emptyLibraryLanding(); ok {
+				a.classicLibraryLanding(c, notice)
+				return
+			}
+		}
+		a.whaleSongPage(c, "本地音乐", "曲库里还没有歌曲", tracks, true)
 	}
 }
 

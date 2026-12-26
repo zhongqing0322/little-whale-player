@@ -361,7 +361,10 @@ func (a *app) loadBiliFolders() {
 			}
 			l.profile = profile
 			l.folders, l.loaded = folders, true
-			a.loadBiliFolderCovers(version, request)
+			a.finishBiliBookEntry()
+			if !l.tracksLoading {
+				a.loadBiliFolderCovers(version, request)
+			}
 		})
 	}()
 }
@@ -623,10 +626,20 @@ func (a *app) biliPage(c *ui.Context) {
 		return
 	}
 	if !l.profile.LoggedIn {
+		if notice, ok := a.emptyLibraryLanding(); ok {
+			a.classicLibraryLanding(c, notice)
+			return
+		}
 		a.centered(c, "登录 bilibili 后查看收藏夹", func() { a.openSettingsAt(settingsAccount) })
 		return
 	}
 	a.loadBiliFolders()
+	if l.loaded && !l.loading && l.err == "" && len(l.folders) == 0 {
+		if notice, ok := a.emptyLibraryLanding(); ok {
+			a.classicLibraryLanding(c, notice)
+			return
+		}
+	}
 	a.scrollPage(c, func() {
 		a.heading(c, "收藏夹", l.profile.Name)
 		if l.err != "" {

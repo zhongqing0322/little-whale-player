@@ -45,6 +45,7 @@ func TestNowPlayingReleasesBackdrop(t *testing.T) {
 // An intermediate redraw must preserve the frame that settles the transition.
 func TestNowPlayingSettleSurvivesRedraw(t *testing.T) {
 	a := newTestApp()
+	a.motion = motionFull
 	a.pl.Cue([]netease.Track{{ID: 1}})
 	a.nowPlaying = true
 	closed := false
@@ -60,7 +61,7 @@ func TestNowPlayingSettleSurvivesRedraw(t *testing.T) {
 	if closed {
 		t.Fatal("the closing transition settled early")
 	}
-	tt.Advance(npSettle)
+	tt.Advance(npStillMove(a.motion).Duration)
 	if !closed {
 		t.Fatal("the closing transition lost its settle frame after a redraw")
 	}

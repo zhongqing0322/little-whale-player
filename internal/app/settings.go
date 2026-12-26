@@ -15,6 +15,12 @@ import (
 // settings are the listener's choices, kept in settings.json in the user
 // data directory.
 type settings struct {
+	// Only a new profile gets the first-run chooser; an upgraded profile
+	// without these preferences keeps its classic browser.
+	BrowseHomeFinite   bool `json:"browseHomeFinite,omitempty"`
+	BrowseIconsOnly    bool `json:"browseIconsOnly"`
+	BrowseWall         bool `json:"browseWall,omitempty"`
+	ModeOnboardPending bool `json:"modeOnboardPending,omitempty"`
 	// Notch shows the quick player around the notch: the listener turns
 	// it on.
 	Notch bool `json:"notch"`
@@ -172,7 +178,8 @@ type settings struct {
 	// action absent here uses its defaults.
 	Shortcuts map[string]string `json:"shortcuts,omitempty"`
 	// LyricScale is the size of lyrics, of their size as designed: 0 for 1.
-	LyricScale float64 `json:"lyricScale,omitempty"`
+	LyricScale float64               `json:"lyricScale,omitempty"`
+	Visualizer foliaPlaybackSettings `json:"visualizer"`
 	// LyricPerspective displays scrolling lyrics on an arc in Now Playing.
 	LyricPerspective bool `json:"lyricPerspective,omitempty"`
 	// LyricBlur blurs the lines of Now Playing's lyrics other than the one
@@ -355,9 +362,10 @@ type settings struct {
 	// SideOrder is the order of the sidebar's entries and groups, by
 	// sideItem id; SideHidden those it does not show, and SideFolded the
 	// groups that start folded (side_custom.go).
-	SideOrder  []string `json:"sideOrder,omitempty"`
-	SideHidden []string `json:"sideHidden,omitempty"`
-	SideFolded []string `json:"sideFolded,omitempty"`
+	BookNavVersion int      `json:"bookNavVersion,omitempty"`
+	SideOrder      []string `json:"sideOrder,omitempty"`
+	SideHidden     []string `json:"sideHidden"`
+	SideFolded     []string `json:"sideFolded,omitempty"`
 	// HiddenSidebarPlaylists affects navigation only, scoped to provider/account.
 	HiddenSidebarPlaylists map[string]sidebarPlaylistRef `json:"hiddenSidebarPlaylists,omitempty"`
 	// HomeOrder is the order of the home page's sections, by homeSection
@@ -448,10 +456,13 @@ type settings struct {
 
 func defaultSettings() settings {
 	return settings{
-		// 小鲸鱼播放器只留它自己的入口与网易云、QQ 音乐：Cloudy 的
-		// 为你推荐、私人 FM、排行榜、播客、云盘、下载与本地文件夹不显示。
-		SideHidden:   []string{"home", "fm", "charts", "podcasts", "cloud", "downloads", "local", "recent"},
-		UpdateChecks: true, BarSpin: true, GlobalKeys: true, NotchActivity: true, Quality: "exhigh", Appearance: "system", LiquidGlass: true, SidebarGlass: true, MainGlass: true, NpLight: true, GlowLevel: 0.5, GlassClear: 0.6, GlassBend: 0.3, GlassPanels: true, Volume: 0.8, Normalize: true, AppIcon: "dock-and-menubar", CacheMB: 2048, OtherCacheMB: 200, Captions: true, LyricTrans: true, LyricBlur: true, NpCalm: true, LyricBlurLevel: 0.5, MoreWords: true, LyricTilt: 0.5, LyricBounce: 0.5, DeskWords: true, DeskTrans: true, DeskNext: true}
+		BrowseIconsOnly: true,
+		// Match the shared book's established visible default. Old
+		// automatic hidden flags are migrated when loading a prior file.
+		Visualizer:     defaultFoliaPlaybackSettings(),
+		BookNavVersion: bookNavVersion,
+		SideHidden:     []string{"podcasts", "recent"},
+		UpdateChecks:   true, BarSpin: true, GlobalKeys: true, NotchActivity: true, Quality: "exhigh", Appearance: "system", LiquidGlass: true, SidebarGlass: true, MainGlass: true, NpLight: true, GlowLevel: 0.5, GlassClear: 0.6, GlassBend: 0.3, GlassPanels: true, Volume: 0.8, Normalize: true, AppIcon: "dock-and-menubar", CacheMB: 2048, OtherCacheMB: 200, Captions: true, LyricTrans: true, LyricBlur: true, NpCalm: true, LyricBlurLevel: 0.5, MoreWords: true, LyricTilt: 0.5, LyricBounce: 0.5, DeskWords: true, DeskTrans: true, DeskNext: true}
 }
 
 func (s settings) playerGlass() bool {
@@ -647,10 +658,21 @@ func moveDir(old, dir string) {
 func loadSettings() settings {
 	s := defaultSettings()
 	if path, err := settingsPath(); err == nil {
-		s = loadSettingsFrom(path)
+		s = loadStartupSettingsFrom(path)
 	} else {
 		log.Println("settings:", err)
 		s.pathErr = err
+	}
+	return s
+}
+
+// loadStartupSettingsFrom detects a genuinely new profile. Pending survives
+// early startup settings writes until chosen; valid older files stay classic.
+func loadStartupSettingsFrom(path string) settings {
+	_, err := os.Stat(path)
+	s := loadSettingsFrom(path)
+	if os.IsNotExist(err) {
+		s.ModeOnboardPending = true
 	}
 	return s
 }
@@ -661,12 +683,25 @@ func loadSettings() settings {
 func loadSettingsFrom(path string) settings {
 	s := defaultSettings()
 	if b, err := os.ReadFile(path); err == nil {
+		s.BookNavVersion = 0
 		if err := json.Unmarshal(b, &s); err != nil {
 			log.Println("settings:", err)
 			os.Rename(path, path+".bad")
 			s = defaultSettings()
 		} else {
 			s.loaded = true
+			s.migrateBookNavigation()
+			s.Visualizer.normalize()
+			// Older profiles retain their existing translation/romanization choice.
+			var fields struct {
+				Visualizer json.RawMessage `json:"visualizer"`
+			}
+			_ = json.Unmarshal(b, &fields)
+			if len(fields.Visualizer) == 0 || string(fields.Visualizer) == "null" {
+				s.syncFoliaSubtitle()
+			} else {
+				s.applyFoliaSubtitle()
+			}
 			if candidateProfile != "" {
 				dir := filepath.Dir(path)
 				rebase := func(image string) string {
@@ -690,6 +725,8 @@ func loadSettingsFrom(path string) settings {
 // save keeps the settings where they were loaded from; defaults that were
 // never loaded, as in tests, are not saved.
 func (s settings) save() error {
+	s.Visualizer.normalize()
+	s.syncFoliaSubtitle()
 	path := s.path
 	if path == "" {
 		return s.pathErr

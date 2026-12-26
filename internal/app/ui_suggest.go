@@ -97,9 +97,13 @@ func searchButton(c *ui.Context, color ui.Color, on bool) ui.Element {
 // searchField is the search field in the main toolbar, which suggests what
 // its query may be after as it is typed, and, empty, lists the searches
 // before.
-func (a *app) searchField(c *ui.Context, width float32) {
+func (a *app) searchField(c *ui.Context, width float32, heights ...float32) {
 	p := a.pal
-	field := ui.Row(c).Width(width).Height(34).Shrink(0).Padding(0, 12, 0, 7).Gap(7).Radius(17).AlignItems(ui.Center)
+	height := float32(34)
+	if len(heights) > 0 {
+		height = max(24, heights[0])
+	}
+	field := ui.Row(c).Width(width).Height(height).Shrink(0).Padding(0, 12, 0, 7).Gap(7).Radius(height / 2).AlignItems(ui.Center)
 	if c.Focused(a.searchBox) {
 		field.Background(p.bg).Shadow(0, 0, 0, 3, p.accent.Alpha(0.25)).Border(1, p.accent.Alpha(0.6))
 	} else {
@@ -125,7 +129,15 @@ func (a *app) searchField(c *ui.Context, width float32) {
 		// typed. It goes back into it as rows built where it was, as it
 		// last showed (growGhost): the combobox builds it no more.
 		open := cb.Open()
-		grown := a.growK(c, "suggest", open, growOpen)
+		// The wall search field can be rebuilt on a different route or inside
+		// a minimized native window while focused. Keep the same settled glass
+		// treatment, but don't leave a clickable history pane at zero alpha
+		// waiting for an entrance animation frame.
+		wallPopup := a.wallSearchRouteActive()
+		grown := float32(0)
+		if !wallPopup {
+			grown = a.growK(c, "suggest", open, growOpen)
+		}
 		from := field.Bounds()
 		from.Y, from.H = from.Y+from.H+8, 10
 		cb.Popup(func(panel ui.Element) {
@@ -142,7 +154,7 @@ func (a *app) searchField(c *ui.Context, width float32) {
 				}
 			}
 			a.suggestShown = shown
-			a.growInside(c, panel, "suggest", grown, true, from, 8, 20, 360, 0, a.suggestList(c, shown, func(key, label string) ui.Element {
+			fill := a.suggestList(c, shown, func(key, label string) ui.Element {
 				row := cb.Item(key).Label(label)
 				if row.Highlighted() {
 					row.Background(p.hover)
@@ -150,9 +162,16 @@ func (a *app) searchField(c *ui.Context, width float32) {
 				return row
 			}, func() {
 				iconButton(c.Key("clear"), iconTrash, 14, p.muted, "清空搜索历史").KeepFocus().OnClick(a.clearSearchHistory)
-			}))
+			})
+			if wallPopup {
+				shape := ui.Column(c.Key("wall-suggest-glass")).Width(360).AlignItems(ui.Stretch)
+				a.pane(shape, 20, false)
+				fill(shape)
+			} else {
+				a.growInside(c, panel, "suggest", grown, true, from, 8, 20, 360, 0, fill)
+			}
 		})
-		if !open {
+		if !open && !wallPopup {
 			a.growGhost(c, "suggest", grown, from, 8, 20, 360, 0, a.suggestList(c, a.suggestShown, func(key, _ string) ui.Element {
 				return ui.Row(c.Key(key))
 			}, func() {

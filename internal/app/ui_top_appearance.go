@@ -2,30 +2,40 @@ package app
 
 import "github.com/egoist/mygo/ui"
 
-func (a *app) topAppearance(c *ui.Context) {
-	s := &a.settings
-	modes := [...]struct {
-		id, label string
-		icon      *ui.SVG
-	}{
-		{"light", "浅色", iconSun},
-		{"dark", "深色", iconMoon},
-		{"system", "跟随系统", iconMonitor},
-	}
-	icon := iconMonitor
-	for _, mode := range modes {
-		if s.Appearance == mode.id {
-			icon = mode.icon
-			break
+var bookAppearances = [...]struct {
+	id, label string
+	icon      *ui.SVG
+}{
+	{"light", "浅色", iconSun},
+	{"dark", "深色", iconMoon},
+	{"system", "跟随系统", iconMonitor},
+}
+
+// Both library shells show the same glyph for the chosen appearance source.
+func appearanceIcon(appearance string) *ui.SVG {
+	for _, mode := range bookAppearances {
+		if appearance == mode.id {
+			return mode.icon
 		}
 	}
-	button := iconButton(c, icon, 17, a.pal.muted, "外观与主题色")
+	return iconMonitor
+}
+
+func (a *app) topAppearance(c *ui.Context) {
+	button := iconButton(c, appearanceIcon(a.settings.Appearance), 17, a.pal.muted, "外观与主题色")
 	if !button.Clicked() {
 		return
 	}
+	a.showAppearanceMenu(c, button)
+}
+
+// Same appearance picker in both library shells, always anchored to the
+// control which opened it. A theme change never changes navigation or format.
+func (a *app) showAppearanceMenu(c *ui.Context, button ui.Element) {
+	s := &a.settings
 	at := button.Bounds()
-	appearances := make([]menuAction, 0, len(modes))
-	for _, mode := range modes {
+	appearances := make([]menuAction, 0, len(bookAppearances))
+	for _, mode := range bookAppearances {
 		appearances = append(appearances, menuAction{label: mode.label, icon: mode.icon, checked: s.Appearance == mode.id, do: func() {
 			if s.Appearance != mode.id {
 				s.Appearance = mode.id

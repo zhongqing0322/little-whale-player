@@ -17,9 +17,10 @@ var (
 )
 
 type librarySync struct {
-	at     time.Time
-	busy   bool
-	pollAt time.Time
+	at         time.Time
+	busy       bool
+	pollAt     time.Time
+	listsError string
 }
 
 type libraryReply struct {
@@ -79,6 +80,9 @@ func (a *app) libraryAnswered(gen, revision int, r libraryReply) {
 	}
 	if r.listsErr == nil {
 		a.mine, a.saved = r.made, r.saved
+		a.librarySync.listsError = ""
+	} else {
+		a.librarySync.listsError = "网易云音乐歌单读取失败，请重试"
 	}
 }
 

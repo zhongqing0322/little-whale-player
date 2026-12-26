@@ -124,7 +124,7 @@ func (a *app) applyQQPlaylistProgress(account, request uint64, uid int64, pl *qq
 	}
 	if a.wh.playlistSource == whale.SourceQQ && a.wh.playlistID == fmt.Sprint(pl.ID) {
 		if more := biliQueueExtension(before, next, a.pl.Queue()); len(more) > 0 {
-			a.pl.AddToQueue(more)
+			a.pl.AddToQueue(a.annotateLibrarySource(route{page: pageQQPlaylist, id: pl.ID}, more, next))
 		}
 	}
 	l.tracks, l.tracksIn, l.renderedTracks = pl.Tracks, true, next

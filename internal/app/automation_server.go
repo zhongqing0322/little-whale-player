@@ -64,6 +64,7 @@ func prepareIsolatedProfile() error {
 		}
 		mygo.App.SetPath(name, path)
 	}
+	prepareProviderSessionRestore(dir)
 	return nil
 }
 

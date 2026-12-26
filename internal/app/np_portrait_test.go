@@ -12,14 +12,14 @@ import (
 	"netease-music-mygo/internal/netease"
 )
 
-// npLaidOut opens Now Playing in a view w wide and h high, a song with
-// lyrics playing, and gives where its cover and its first line of lyrics
-// came out.
+// npLaidOut opens the actual default lyric scene with synthetic timed
+// lines. It reports hero flight geometry (which should be absent in Still)
+// and the first visible lyric.
 func npLaidOut(t *testing.T, w, h int) (a *app, cover, line ui.Rect) {
 	t.Helper()
 	a = newTestApp()
 	a.settings = defaultSettings()
-	a.pl.Cue([]netease.Track{{ID: 1, Name: "Copines", Duration: 200000, Artists: []netease.Artist{{Name: "Aya Nakamura"}}, Album: netease.Album{Name: "NAKAMURA"}}})
+	a.pl.Cue([]netease.Track{{ID: 1, Name: "Synthetic quiet exercise", Duration: 200000, Artists: []netease.Artist{{Name: "Whale test fixtures"}}, Album: netease.Album{Name: "Color cards"}}})
 	var lines []lyrics.Line
 	for i := 0; i < 20; i++ {
 		lines = append(lines, lyrics.Line{At: time.Duration(i) * 4 * time.Second, Text: fmt.Sprintf("第 %d 句歌词", i)})
@@ -42,34 +42,17 @@ func npLaidOut(t *testing.T, w, h int) (a *app, cover, line ui.Rect) {
 	return a, a.npSpot.cover, line
 }
 
-// On a screen turned on its side the lyrics started level with the cover,
-// beside it, in the middle of the window's height: its top half stayed
-// empty (#74). Tall, they go under the cover, the width of the view.
-func TestNowPlayingTallPutsLyricsUnderCover(t *testing.T) {
-	for _, sz := range [][2]int{{912, 1368}, {1597, 2557}} {
+// A tall display and a wide display use exactly the same centered scene.
+func TestNowPlayingStillCentersLyricsOnTallAndWide(t *testing.T) {
+	for _, sz := range [][2]int{{912, 1368}, {1597, 2557}, {1180, 780}, {760, 420}} {
 		w, h := sz[0], sz[1]
-		_, cover, line := npLaidOut(t, w, h)
-		if cover.H <= 0 {
-			t.Fatalf("%dx%d: no cover", w, h)
+		a, cover, line := npLaidOut(t, w, h)
+		if !a.npImmersiveActive() || a.more.npStudio.active || cover.W > 0 {
+			t.Fatalf("%dx%d: old album/workbench layout leaked into Still", w, h)
 		}
-		if line.Y < cover.Y+cover.H {
-			t.Errorf("%dx%d: lyrics start at %.0f, beside the cover (%.0f to %.0f), not under it", w, h, line.Y, cover.Y, cover.Y+cover.H)
+		if line.W <= 0 || line.H <= 0 || abs32(line.X+line.W/2-float32(w)/2) > 1 || line.Y < float32(h)*.12 || line.Y+line.H > float32(h)*.85 {
+			t.Fatalf("%dx%d: lyric did not stay centered in safe reading field: %+v", w, h, line)
 		}
-		if line.X > cover.X+cover.W {
-			t.Errorf("%dx%d: lyrics at x %.0f, right of the cover's %.0f: not the view's width", w, h, line.X, cover.X+cover.W)
-		}
-		// The cover at the top, under the tabs, not centered on the height.
-		if cover.Y > float32(h)*0.15 {
-			t.Errorf("%dx%d: cover at %.0f, not at the top", w, h, cover.Y)
-		}
-	}
-}
-
-// Wide, the lyrics stay beside the cover.
-func TestNowPlayingWideKeepsLyricsBesideCover(t *testing.T) {
-	_, cover, line := npLaidOut(t, 1180, 780)
-	if line.X < cover.X+cover.W {
-		t.Errorf("lyrics at x %.0f, not right of the cover's %.0f", line.X, cover.X+cover.W)
 	}
 }
 

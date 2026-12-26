@@ -177,12 +177,19 @@ func (a *app) queueRows(c *ui.Context, list *ui.ListState, at *int, look queueLo
 // queueButton opens the queue from the player bar, in a pane over the
 // page: the songs to play, the one playing in view.
 func (a *app) queueButton(c *ui.Context, color ui.Color, size float32) {
+	a.queueButtonSized(c, color, size, size+18, size+18)
+}
+func (a *app) queueButtonSized(c *ui.Context, color ui.Color, size, hitW, hitH float32) {
 	q := &a.more.queue
 	tint := color
 	if q.open {
 		tint = a.pal.accent
 	}
-	b := iconButton(c.Key("queue-button"), crisp(iconQueue), size, tint, "播放列表").Size(size+18, size+18)
+	b := iconButton(c.Key("queue-button"), crisp(iconQueue), size, tint, "播放列表").Size(hitW, hitH)
+	a.noteDockKeyFocus(b)
+	if a.browseShell.transport.passive {
+		return
+	} // one real queue anchor after the morph
 	if b.Clicked() {
 		switch {
 		case q.open:

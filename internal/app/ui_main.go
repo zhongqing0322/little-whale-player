@@ -32,6 +32,10 @@ func (a *app) view(c *ui.Context) {
 		a.pal = themeAccent(a.pal, accent)
 	}
 	a.motion = a.motionLevel(c)
+	if a.settings.Visualizer.Version == 0 {
+		a.settings.Visualizer = defaultFoliaPlaybackSettings()
+	}
+	a.settings.syncFoliaSubtitle()
 	a.followCover()
 	if accent, ok := a.coverAccent(); ok && a.settings.AccentCover {
 		a.pal.accent = accent
@@ -47,10 +51,36 @@ func (a *app) view(c *ui.Context) {
 	}
 	t.Selection = p.accent.Alpha(0.3)
 	t.Font = a.fontFamily()
+	// The control center's scroll thumb is a restrained fine indicator,
+	// not a thick app-wide stripe. Restore the native browsing theme
+	// outside the open playback companion.
+	if a.nowPlaying && (a.more.npImmersive.panelOpen || a.more.npImmersive.appearanceOpen) {
+		t.ScrollbarWidth = 3
+		t.Scrollbar = a.foliaAppearance().Ink.Alpha(.22)
+	} else if t.ScrollbarWidth == 3 {
+		t.ScrollbarWidth = 0
+		if t.Dark {
+			t.Scrollbar = ui.DarkTheme().Scrollbar
+		} else {
+			t.Scrollbar = ui.LightTheme().Scrollbar
+		}
+	}
 	c.SetTheme(&t)
 	a.zoom(c)
 	a.revealFrame(c)
+	a.advanceBrowseModeMotion(c)
+	a.prepareNpMinimalHeader(c)
+	a.prepareWindowChrome(c)
 
+	if a.settings.ModeOnboardPending {
+		// The first-run choice is modal; hidden pages don't render or get keys.
+		a.splashed = true
+		a.modeOnboardingView(c)
+		a.drawWindowChrome(c)
+		return
+	}
+
+	a.prepareClassicOnlineEntry(c)
 	a.shortcuts(c)
 	a.syncThumbs()
 	// The bar says where its button is, if it shows it this frame.
@@ -71,6 +101,11 @@ func (a *app) view(c *ui.Context) {
 	}
 	root.Children(func() {
 		page := ui.Row(c).Fill().AlignItems(ui.Stretch).Opacity(background)
+		if npOpen {
+			// The old scene can paint during the handoff, but cannot capture
+			// a second input under the shared playback sheet.
+			page.Inert()
+		}
 		page.Children(func() {
 			if npOpen && (npSettled || a.npK == 1) {
 				// Covered by Now Playing: not built, which would cost each
@@ -79,61 +114,7 @@ func (a *app) view(c *ui.Context) {
 				// trackList), so it shows again as it was.
 				return
 			}
-			sideGlass, mainGlass := a.settings.sidebarGlass(), a.settings.mainGlass()
-			sharedGlass := sideGlass && mainGlass
-			// The listener's own picture takes the place of the cover's
-			// colors behind both (#222).
-			image := a.pageImageOn()
-			switch {
-			case image:
-				a.imagePageBackdrop(page)
-			case mainGlass || sideGlass:
-				a.glassPageBackdrop(page)
-			}
-			winW, _ := c.Size()
-			side := ui.Column(c).Width(a.sideWidth(winW))
-			switch {
-			case image:
-				// A heavier veil than the page's, which tells it apart.
-				side.Background(p.bg.Alpha(0.34))
-			case sideGlass:
-				if !sharedGlass {
-					side.Background(p.bg.Alpha(0.16))
-				}
-			case a.settings.PowerSaver || !c.Vibrancy() || mainGlass:
-				a.sideColor = side.AnimateColor("tint", a.sidebarColor(), ui.Animation{Duration: 700 * time.Millisecond})
-				side.Background(a.sideColor)
-			case a.chosenAccent() != "":
-				// The window's material shows through the sidebar, which has
-				// no color of its own: lay the color over it, thin enough
-				// that the material still shows, so the color covers the
-				// sidebar too.
-				a.sideColor = side.AnimateColor("tint", a.sidebarColor(), ui.Animation{Duration: 700 * time.Millisecond})
-				side.Background(a.sideColor.Alpha(0.55))
-			}
-			side.Children(func() {
-				a.sidebar(c, foreground)
-				a.sidebarResizer(c, winW)
-			})
-			// Keyed, so that a popover of the sidebar opening or closing
-			// keeps what the page and its bars hold, their edges' fades.
-			main := ui.Box(c.Key("main")).Grow(1)
-			switch {
-			case image:
-			case mainGlass && !sharedGlass:
-				main.Background(p.bg.Alpha(0.16))
-			case !mainGlass:
-				main.Background(p.bg)
-			}
-			a.pageDrawerStep(main)
-			main.Children(func() {
-				a.content(c, foreground)
-				// The page has its own clipped viewport below the fixed toolbar.
-				a.pageTop(c, foreground)
-				a.pageDrawer(c, foreground)
-				a.playerBar(c, foreground)
-				a.batchBar(c, foreground)
-			})
+			a.coverBrowse(c, foreground)
 		})
 		a.coverFlightView(c)
 		a.nowPlayingLayer(c, npOpen, npSettled)
@@ -185,10 +166,13 @@ func (a *app) view(c *ui.Context) {
 	// A retained Handle may stay focused after its input is omitted. Check
 	// this build, after the page and foreground panels have bound their inputs.
 	editing := false
-	for _, field := range []ui.Handle{a.searchBox, a.filterBox, a.dl.box, a.mineView.box, a.settingsView.searchBox, a.dm.searchBox, a.dm.composer, a.comments.draft.box, a.more.social.cs.draft.box, a.wallState.find.box} {
+	for _, field := range []ui.Handle{a.searchBox, a.browseShell.searchBox, a.filterBox, a.dl.box, a.mineView.box, a.settingsView.searchBox, a.dm.searchBox, a.dm.composer, a.comments.draft.box, a.more.social.cs.draft.box, a.wallState.find.box} {
 		if c.Focused(field) && c.Resolve(field).Valid() {
 			editing = true
 		}
+	}
+	if a.libraryWallEditFocused(c) {
+		editing = true
 	}
 	if !editing && a.keys.setup.recording == "" {
 		// Space plays and pauses wherever the focus is, as in Music. On
@@ -211,6 +195,7 @@ func (a *app) view(c *ui.Context) {
 		}
 		a.toast, a.toastAs = "", ""
 	}
+	a.drawWindowChrome(c)
 	a.settleQueueTakeOut()
 	a.syncWindows()
 }
@@ -236,6 +221,13 @@ func (a *app) glassPageBackdrop(page ui.Element) {
 			g.to(cover)
 		}
 	}
+	a.paintPageGlass(page, g, false)
+}
+
+// paintPageGlass is the original classic cover treatment, shared between the
+// page and the book binding: cached blurred pixels, the vivid-color gradient,
+// the light theme's cover veil and the same 700ms crossfade.
+func (a *app) paintPageGlass(page ui.Element, g *pageGlass, plainWhenIdle bool) {
 	tint := a.pal.bg
 	if g.shown != nil {
 		tint = g.shown.tint
@@ -246,7 +238,9 @@ func (a *app) glassPageBackdrop(page ui.Element) {
 	if light {
 		tint = liftTint(tint)
 	}
-	tint = page.AnimateColor("glass-tint", tint, ui.Animation{Duration: backdropFade})
+	if !plainWhenIdle || a.motion != motionOff {
+		tint = page.AnimateColor("glass-tint", tint, ui.Animation{Duration: backdropFade})
+	}
 	at, still := g.at, a.motion == motionOff
 	if still || time.Since(at) >= backdropFade {
 		g.before = nil
@@ -260,7 +254,15 @@ func (a *app) glassPageBackdrop(page ui.Element) {
 				k = 1 - (1-k)*(1-k)*(1-k) // eased out, as Now Playing's backdrop fades
 			}
 		}
-		p.FillGradient(r, ui.LinearGradient{Angle: 180, From: tint.Alpha(0.28), To: tint.Alpha(0.04)}, 0)
+		strength := float32(1)
+		if plainWhenIdle {
+			if shown == nil {
+				strength = 1 - k
+			} else if before == nil {
+				strength = k
+			}
+		}
+		p.FillGradient(r, ui.LinearGradient{Angle: 180, From: tint.Alpha(0.28 * strength), To: tint.Alpha(0.04 * strength)}, 0)
 		if before != nil {
 			p.ImageRegion(before, ui.Rect{}, r, ui.ImageOptions{Tint: white.Alpha(0.32 * (1 - k))})
 		}
@@ -336,15 +338,43 @@ func (a *app) shortcuts(c *ui.Context) {
 	// As the global key, for when those are off.
 	c.OnShortcut(ui.Cmd|ui.Alt, ui.KeyV, a.likeCurrent)
 	c.OnShortcut(ui.Cmd, ui.KeyF, func() {
+		if a.dialogsUp > 0 || a.menu.open || a.settingsView.open {
+			return
+		}
 		if a.nowPlaying && a.npPane == paneWall && a.pl.Current() != nil {
 			a.openWallFind()
 			return
 		}
 		a.nowPlaying = false
-		a.searchBox.Focus(c)
+		if a.settings.BrowseWall {
+			a.openWallSongSearch()
+		} else {
+			// Resolve after the original classic toolbar has rebuilt
+			// its input, including when Now Playing just closed.
+			a.wallSearchFocus = true
+			a.redraw()
+		}
 	})
-	if !a.nowPlaying {
+	if !a.nowPlaying && !a.chrome.wallFull {
 		a.setNpFull(false)
+	}
+	if !a.nowPlaying && !a.menu.open && !a.settingsView.open && !a.more.queue.open && a.dialogsUp == 0 {
+		c.OnShortcut(0, ui.KeyF11, func() { a.setWallFullscreen(!a.npFull) })
+		if a.chrome.wallFull && !a.browseShell.searchOpen {
+			c.OnShortcut(0, ui.KeyEscape, func() { a.setWallFullscreen(false) })
+		}
+		c.OnShortcut(ui.Cmd|ui.Shift, ui.KeyF, func() { a.sharedPageFilter(c) })
+		if a.settings.BrowseWall && a.browseShell.searchOpen {
+			c.OnShortcut(0, ui.KeyEscape, a.closeBookSearch)
+		} else if a.settings.BrowseWall {
+			if !a.wallUsesDetail() {
+				if !a.chrome.wallFull {
+					c.OnShortcut(0, ui.KeyEscape, func() { a.closeLibraryWallSelection() })
+				}
+			} else if !a.chrome.wallFull && !a.batch.on && !a.pageCommentsOut() {
+				c.OnShortcut(0, ui.KeyEscape, a.returnFromWallDetail)
+			}
+		}
 	}
 	if !a.nowPlaying && a.batch.order && !a.menu.open && !a.songDrag.moving() {
 		c.OnShortcut(0, ui.KeyEscape, a.cancelBatch)
@@ -354,14 +384,29 @@ func (a *app) shortcuts(c *ui.Context) {
 		c.OnShortcut(0, ui.KeyEscape, func() {
 			if a.wallState.find.open {
 				a.closeWallFind()
+			} else if a.npPane == paneWall && !a.wallState.grid && a.wallState.poster.pick >= 0 {
+				// In the poster wall, dismiss the expanded poster first.
+				a.wallState.poster.clearPick()
+			} else if a.npImmersiveActive() && a.npCommentsOut() {
+				// The current song's original comments drawer is a popup,
+				// not a second playback page.
+				a.npComments = false
+			} else if a.npImmersiveActive() && a.backOrCloseNpImmersivePanel() {
+				// First Escape closes the optional panel, not the player.
 			} else if a.npFull {
 				a.setNpFull(false)
 			} else {
 				a.nowPlaying = false
 			}
 		})
-		// ⌘ and a number choose Now Playing's tab of that place.
-		if a.pl.Current() != nil {
+		// The earlier shortcuts reach the new real visualizer styles.
+		// Podcasts still use their own description/caption shortcuts.
+		if a.npImmersiveActive() {
+			ids := []string{"still", "classic", "monet", "partita", "tilt", "fume", "cappella", "claddagh", "pendolo"}
+			for i, id := range ids {
+				c.OnShortcut(ui.Cmd, ui.Key1+ui.Key(i), func() { a.setFoliaStyle(id) })
+			}
+		} else if a.pl.Current() != nil {
 			for i, t := range a.npTabs() {
 				c.OnShortcut(ui.Cmd, ui.Key1+ui.Key(i), func() { a.choosePane(t.pane) })
 			}
@@ -375,10 +420,14 @@ func (a *app) open(r route) {
 	a.nowPlaying = false
 	// A link in the dialog opens the page it covers.
 	a.closeSongRecognition()
-	if r == a.route {
+	if r == a.route || a.sameClassicLocalSongs(r) {
 		return
 	}
-	a.pushHistory(a.route)
+	// Replace the empty search landing when the first real query arrives.
+	// Back now restores the page and camera from which search was entered.
+	if a.route.page != pageWallSearch || !r.isSongSearch() {
+		a.pushHistory(a.route)
+	}
 	a.forward = nil
 	a.keepPage()
 	a.keepRow = 0
@@ -387,6 +436,11 @@ func (a *app) open(r route) {
 
 // show shows the page of r.
 func (a *app) show(r route) {
+	r, implicitOnline := a.normalizeClassicOnlineRoute(r)
+	a.noteBrowseRouteDeparture(r)
+	if r != a.route && a.browseShell.searchOpen {
+		a.closeBookSearch()
+	}
 	if a.batch.on {
 		keep := false
 		switch {
@@ -418,6 +472,8 @@ func (a *app) show(r route) {
 		}
 	}
 	a.route = r
+	a.noteBiliBookRoute(r)
+	a.noteOnlineBookRoute(r, implicitOnline)
 	if r.isSongSearch() {
 		a.query, a.searched = r.query, r
 		source := "netease"
@@ -487,7 +543,11 @@ func (a *app) load(r route) {
 	case pageQQPlaylist:
 		a.showQQPlaylist(r.id)
 	case pageHome:
-		a.freshenHome()
+		if r.text == wallCollections {
+			a.refreshLibrary(time.Now())
+		} else {
+			a.freshenHome()
+		}
 	case pagePlaylist:
 		a.refreshLibrary(time.Now())
 		a.loadPlaylist(r.id, false)
@@ -556,8 +616,9 @@ func (a *app) back() {
 	r := a.history[len(a.history)-1]
 	a.history = a.history[:len(a.history)-1]
 	a.flyBack(r)
+	a.noteBrowseHistoryTurn(r, true)
 	a.show(r)
-	a.restorePage(r)
+	a.restorePage(a.route)
 	a.pageDir = -1
 }
 
@@ -572,8 +633,9 @@ func (a *app) goForward() {
 	r := a.forward[len(a.forward)-1]
 	a.forward = a.forward[:len(a.forward)-1]
 	a.nowPlaying = false
+	a.noteBrowseHistoryTurn(r, false)
 	a.show(r)
-	a.restorePage(r)
+	a.restorePage(a.route)
 	a.pageDir = 1
 }
 
@@ -616,6 +678,8 @@ func (a *app) sidebar(c *ui.Context, foreground float32) {
 		// edit what it shows.
 		a.contextMenu(nav, false, func() [][]menuAction { return a.sideMenu("") }, nil)
 
+		a.classicBrowseSwitch(c)
+
 		// What plays, as a card at the foot of the sidebar, over who listens.
 		// Not with the bar of glass, which says as much, and more, beside it.
 		if tr := a.pl.Current(); tr != nil && !a.settings.barFloats() {
@@ -626,9 +690,12 @@ func (a *app) sidebar(c *ui.Context, foreground float32) {
 	})
 }
 
-func (a *app) navItem(c *ui.Context, icon *ui.SVG, label string, r route) {
+func (a *app) navItem(c *ui.Context, icon *ui.SVG, label string, r route, selectedOverride ...bool) {
 	p := a.pal
 	selected := a.route.page == r.page && !a.nowPlaying
+	if len(selectedOverride) > 0 {
+		selected = selectedOverride[0] && !a.nowPlaying
+	}
 	d := a.side()
 	b := ui.ButtonBase(c.Key(label)).Height(d.row).Radius(8).FocusRing(false)
 	bg := ui.Transparent
@@ -769,51 +836,50 @@ func (a *app) topShade(el ui.Element) float32 {
 // pageTop is a fixed toolbar. Page content is clipped below its bottom edge.
 func (a *app) pageTop(c *ui.Context, foreground float32) {
 	top, _ := a.insets(c)
-	// Share the page backdrop instead of painting a separate toolbar-colored strip.
-	ui.Box(c.Key("top-drag")).Absolute().Top(0).Left(0).Right(0).Height(top).DragWindow()
-	// Toolbar layout boxes pass blank presses down to the title-bar drag region.
-	// The settings, left of the window's own buttons, where apps keep them;
-	// the mini window beside them, at any width (PR #11, kept in 1.3.2).
-	ui.Row(c.Key("top-settings")).Absolute().Top(0).Right(c.TitleBar().Right + 10).Height(topBar(c)).Gap(4).AlignItems(ui.Center).Opacity(foreground).PassThrough().Children(func() {
-		a.topAppearance(c.Key("appearance"))
-		if iconButton(c.Key("mini"), iconMiniWin, 17, a.pal.muted, "迷你窗口").Clicked() {
-			a.showMini()
-		}
-		gear := iconButton(c.Key("settings"), iconSettings, 17, a.pal.muted, "设置")
-		a.mk.gear = gear.Bounds()
-		if gear.Clicked() {
-			a.growFrom("settings", gear, 14)
-			a.openSettings()
-		}
-	})
+	// Explicitly opaque detail leaves have their own background matte.
+	// In the usual shared-glass leaf the single full-window layer is
+	// already beneath us; do not double-blur the search field.
+	if !a.settings.mainGlass() && a.settings.sidebarGlass() && !a.pageImageOn() {
+		a.drawClassicFrostBase(c.Key("leaf-frost"))
+	}
+	drag := ui.Box(c.Key("top-drag")).Absolute().Top(0).Left(0).Right(0).Height(top)
+	if !a.chrome.locked && !a.npFull {
+		drag.DragWindow()
+	}
+	// The five actual window buttons are provided by drawWindowChrome,
+	// which stays at the viewport edge. Theme/settings are now in the
+	// book's primary tool gear, not duplicated here.
 	const (
 		leftInset    = 20
-		toolReserve  = 126
 		historyWidth = 64
 		gap          = 10
 	)
-	right := c.TitleBar().Right + toolReserve
+	right := a.classicCaptionReserve(c) + 8
 	width, _ := c.Size()
-	room := width - a.sideWidth(width) - leftInset - right - historyWidth - gap
-	ui.Row(c.Key("top-search")).Absolute().Top(0).Left(leftInset).Right(right).Height(topBar(c)).
+	contentWidth := width - a.sideWidth(width)
+	if a.wallDetailRoom > 0 {
+		contentWidth = a.wallDetailRoom
+	}
+	room := contentWidth - leftInset - right - historyWidth - gap
+	ui.Row(c.Key("top-search")).Absolute().Top(0).Left(leftInset).Right(right).Height(a.windowChromeHeight(c)).
 		Gap(gap).AlignItems(ui.Center).Opacity(foreground).PassThrough().Children(func() {
 		ui.Row(c.Key("navigation")).Width(historyWidth).Shrink(0).AlignItems(ui.Center).PassThrough().Children(func() {
 			if len(a.history) == 0 && len(a.forward) == 0 {
 				return
 			}
-			back := iconButton(c.Key("back"), iconBack, 18, a.pal.muted, "返回").Disabled(len(a.history) == 0)
+			back := iconButton(c.Key("back"), iconBack, 16, a.pal.muted, "返回").Size(28, 28).Disabled(len(a.history) == 0)
 			if len(a.history) == 0 {
 				back.Opacity(0.35)
 			}
 			if back.Clicked() {
 				a.back()
 			}
-			if len(a.forward) > 0 && iconButton(c.Key("forward"), iconForward, 18, a.pal.muted, "前进").Clicked() {
+			if len(a.forward) > 0 && iconButton(c.Key("forward"), iconForward, 16, a.pal.muted, "前进").Size(28, 28).Clicked() {
 				a.goForward()
 			}
 		})
 		searchWidth := min(float32(292), max(100, room))
-		a.searchField(c.Key("field"), searchWidth)
+		a.searchField(c.Key("field"), searchWidth, min(34, a.windowChromeHeight(c)-4))
 		if extra := room - searchWidth - gap; extra >= 106 {
 			a.playlistTop(c, min(320, extra-90))
 		}
@@ -855,6 +921,14 @@ func (a *app) content(c *ui.Context, foreground float32) {
 			a.pageAura(page, url)
 		}
 		page.Children(func() {
+			if src, ok := onlineBookProviderRoot(a.route); ok && !a.settings.BrowseWall {
+				a.classicOnlineRoot(c, src)
+				return
+			}
+			if a.classicIndexRoute() {
+				a.classicCollectionIndex(c)
+				return
+			}
 			switch a.route.page {
 			case pageHome:
 				a.homePage(c)
@@ -866,6 +940,8 @@ func (a *app) content(c *ui.Context, foreground float32) {
 				a.playlistPage(c)
 			case pageSearch:
 				a.searchPage(c)
+			case pageWallSearch:
+				a.wallSearchLanding(c)
 			case pageFM:
 				a.fmPage(c)
 			case pageArtist:

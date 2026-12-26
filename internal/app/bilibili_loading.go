@@ -79,7 +79,7 @@ func (a *app) applyBiliFolderSnapshot(account, request uint64, id int64, snapsho
 	// queue as pages arrive. Never replace playback or undo a listener's edits.
 	if a.pl != nil && wasLoading && a.wh.playlistSource == whale.SourceBilibili && a.wh.playlistID == fmt.Sprint(id) {
 		if more := biliQueueExtension(l.tracks, snapshot.tracks, a.pl.Queue()); len(more) > 0 {
-			a.pl.AddToQueue(more)
+			a.pl.AddToQueue(a.annotateLibrarySource(route{page: pageBiliFolder, id: id}, more, snapshot.tracks))
 		}
 	}
 	l.folderCache[id] = snapshot

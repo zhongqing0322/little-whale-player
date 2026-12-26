@@ -45,14 +45,9 @@ func checkCalmKeepsProgress(t *testing.T, w, h int) {
 	tt.Move(float32(w)/2, float32(h)/2)
 	tt.Frame()
 	check := func(when string) {
-		for _, name := range []string{"播放进度", "Copines"} {
-			r, ok := tt.Find(name)
-			if !ok {
-				continue
-			}
-			if r.Y+r.H > float32(h)-8 || r.Y < 0 {
-				t.Fatalf("%s: %s at %+v, out of the %d-high window", when, name, r, h)
-			}
+		r, ok := tt.Find("播放进度")
+		if !ok || r.W <= 0 || r.H <= 0 || r.Y+r.H > float32(h)-8 || r.Y < 0 {
+			t.Fatalf("%s: real progress at %+v, found=%v, out of the %d-high window", when, r, ok, h)
 		}
 	}
 	for i := 0; i < 40; i++ {

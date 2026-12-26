@@ -213,92 +213,71 @@ func (a *app) backdropCards(c *ui.Context) {
 
 func (a *app) settingsNowPlayingPage(k *settingsKit) {
 	c, s := k.c, &a.settings
-	effect := func(key, label string, on *bool) {
-		k.toggle(key, label, on, false, a.leavePowerSaver)
-	}
-	slider := func(label string, v *float64, on bool) {
-		k.sub(label, "", on, func() { a.settingSlider(c.Key(label), label, v, true, k.ink) })
-	}
-	if !k.probe && !k.searching {
-		if a.previewPinned() {
-			// Its place, kept, while it stays at the top of the view.
-			ui.Box(c.Key("np-preview-slot")).Height(previewHeight).Margin(18, 0, 0, 0).Draw(func(p *ui.Painter, r ui.Rect) { a.placePreview(r) })
-		} else {
-			a.nowPlayingPreview(c, false)
+	p := &s.Visualizer
+	choice := func(key, label, description, id string, list []foliaChoice, apply func(*foliaPlaybackSettings, string)) {
+		labels := make([]string, len(list))
+		for i, o := range list {
+			labels[i] = o.label
 		}
+		k.row(label, description, func() {
+			k.choose(key, label, foliaChoiceLabel(list, id), labels, func(i int) {
+				if i < 0 || i >= len(list) {
+					return
+				}
+				a.setFoliaVisualizer(func(v *foliaPlaybackSettings) { apply(v, list[i].id) })
+			})
+		})
 	}
-	k.group("背景", func() {
-		k.block("背景 动态背景 静态 烟雾 光斑 极光 星空 深海 波纹 月夜 丝绸 隐现 像素 封面色", func() { a.backdropCards(c) })
-		// Of the scene chosen alone: each keeps its own answer.
-		scene := backdropSceneOf(s.FogStyle)
-		_, own := sceneTints[scene.id]
-		k.sub("颜色跟随封面", "关闭时"+scene.label+"用自己的颜色；打开后用当前歌曲封面的颜色。每种背景各记各的", s.Fog && own, func() {
-			on := s.SceneCover[scene.id]
-			k.toggle("scene-cover-"+scene.id, scene.label+"颜色跟随封面", &on, false, func() {
-				if s.SceneCover == nil {
-					s.SceneCover = map[string]bool{}
-				}
-				if on {
-					s.SceneCover[scene.id] = true
-				} else {
-					delete(s.SceneCover, scene.id)
-				}
-			})
-		})
-		a.latentSettings(k, s.Fog && scene.latent)
+	k.group("播放视觉器", func() {
+		choice("folio-scene", "场景", "场景、歌词样式与背景相互独立", p.Scene, foliaSceneOptions, func(v *foliaPlaybackSettings, id string) { v.Scene = id })
+		choice("folio-style", "歌词样式", "实时显示的原生视觉器", a.foliaStyle(), foliaStyleOptions, func(v *foliaPlaybackSettings, id string) { v.Style = id; v.RandomStyle = false })
+		choice("folio-bg", "背景类型", "切换而不打断歌曲", p.Background, foliaBackgroundOptions, func(v *foliaPlaybackSettings, id string) { v.Background = id })
+		k.row("每首随机样式", "每首歌曲保持一种已实现样式", func() { k.toggle("folio-random", "每首随机样式", &p.RandomStyle, false, nil) })
+		k.row("呈现歌词", "关闭只保留视觉画面", func() { k.toggle("folio-lyrics", "呈现歌词", &p.ShowLyrics, false, nil) })
 	})
-	k.group("效果", func() {
-		k.row("微光", "当前歌词、进度条与音量带一层柔光", func() {
-			effect("np-light", "播放页微光", &s.NpLight)
+	k.group("主题与背景", func() {
+		choice("folio-appearance", "播放页昼夜", "独立于选歌界面的主题", p.Appearance, foliaAppearanceOptions, func(v *foliaPlaybackSettings, id string) { v.Appearance = id })
+		choice("folio-theme-source", "主题来源", "可在播放页外观面板实时自定义颜色", p.ThemeSource,
+			[]foliaChoice{{"default", "默认主题"}, {"cover", "封面取色"}, {"custom", "自定义"}}, func(v *foliaPlaybackSettings, id string) { v.ThemeSource = id })
+		choice("folio-theme-preset", "预设配色", "选中时切换为预设主题；封面取色、自定义主题不使用该预设", p.ThemePreset, foliaThemeOptions, func(v *foliaPlaybackSettings, id string) { v.ThemePreset = id; v.ThemeSource = "default" })
+		k.row("播放页透明背景", "关闭视觉器背景，露出窗口底层", func() { k.toggle("folio-transparent", "播放页透明背景", &p.Transparent, false, nil) })
+		k.sub("背景不透明度", "控制当前背景层", !p.Transparent, func() {
+			a.settingSlider(c.Key("folio-bg-opacity"), "背景不透明度", &p.BackgroundOpacity, !p.Transparent, k.ink)
 		})
-		slider("微光强度", &s.GlowLevel, s.NpLight)
-		k.row("进度条烟雾", "进度条化作拖着烟雾的光点", func() {
-			effect("smoke", "进度条烟雾特效", &s.Smoke)
+		k.row("视觉器不透明度", "只改变歌词与视觉场景，不改变浮动按钮", func() {
+			labels, values := foliaSettingsPercentChoices(20, 100, 5)
+			k.choose("folio-opacity", "视觉器不透明度", foliaSettingsPercent(p.VisualizerOpacity), labels, func(i int) { a.setFoliaVisualizer(func(v *foliaPlaybackSettings) { v.VisualizerOpacity = values[i] }) })
 		})
-		k.row("空闲时隐藏控件", "鼠标静止 3 秒后只留封面、歌名、进度和播放键", func() {
-			k.toggle("np-calm", "播放页空闲时隐藏控件", &s.NpCalm, false, nil)
-		})
+		k.row("静态模式", "冻结背景及不必要的视觉动画", func() { k.toggle("folio-static", "静态模式", &p.Static, false, nil) })
+		k.row("关闭暗角", "移除边缘渐暗", func() { k.toggle("folio-vignette", "关闭暗角", &p.DisableVignette, false, nil) })
+		k.row("关闭几何装饰", "隐藏背景中的几何装饰层", func() { k.toggle("folio-geometry", "关闭几何装饰", &p.DisableGeometry, false, nil) })
+		k.row("始终显示返回", "关闭后鼠标靠近左上角或按 Alt+W 可显示", func() { k.toggle("folio-back", "始终显示返回", &p.AlwaysBack, false, nil) })
 	})
-	k.group("歌词", func() {
-		k.row("歌词排版", "滚动，或当前句居中、上下沿圆弧排开的透视", func() {
-			i := 0
-			if s.LyricPerspective {
-				i = 1
-			}
-			if k.pick("lyric-layout", "歌词排版", &i, "滚动", "透视") {
-				s.LyricPerspective = i == 1
-				a.changed()
-			}
+	k.group("歌词排版", func() {
+		choice("folio-subtitle", "字幕内容", "翻译和音译使用同一个真实歌词源", p.SubtitleMode, foliaSubtitleOptions, func(v *foliaPlaybackSettings, id string) { v.SubtitleMode = id })
+		k.row("歌词字号", "在新视觉器内实时调整", func() {
+			labels, values := foliaSettingsPercentChoices(60, 200, 5)
+			k.choose("lyric-scale", "歌词字号", foliaSettingsPercent(float64(a.lyricScale())), labels, func(i int) { a.setFoliaLyricScale(values[i]) })
 		})
-		k.sub("倾斜度", "0% 为直上直下", s.LyricPerspective, func() {
-			a.settingSlider(c.Key("lyric-tilt"), "倾斜度", &s.LyricTilt, s.LyricPerspective, k.ink)
-		})
-		k.sub("回弹强度", "0% 为平滑滚动", s.LyricPerspective, func() {
-			a.settingSlider(c.Key("lyric-bounce"), "回弹强度", &s.LyricBounce, s.LyricPerspective, k.ink)
-		})
-		k.row("模糊其余歌词", "离正在唱的一句越远越模糊", func() {
-			k.toggle("lyric-blur", "模糊其余歌词", &s.LyricBlur, false, nil)
-		})
-		blurs := s.LyricBlur
-		k.sub("模糊强度", "", blurs, func() {
-			a.settingSlider(c.Key("lyric-blur-level"), "模糊强度", &s.LyricBlurLevel, blurs, k.ink)
-		})
-		k.row("歌词字号", "鼠标移到播放页也能调", func() {
-			labels, values := scaleChoices(70, 160)
-			k.choose("lyric-scale", "歌词字号", scaleLabel(s.LyricScale), labels, func(i int) {
-				s.LyricScale = values[i]
-				a.changed()
-			})
+		k.row("字幕字号", "译文、音译相对字号", func() {
+			labels, values := foliaSettingsPercentChoices(50, 200, 5)
+			k.choose("folio-subscale", "字幕字号", foliaSettingsPercent(p.SubtitleScale), labels, func(i int) { a.setFoliaVisualizer(func(v *foliaPlaybackSettings) { v.SubtitleScale = values[i] }) })
 		})
 	})
+	a.foliaAdvancedSettings(k)
 }
 
 func (a *app) settingsLyricsPage(k *settingsKit) {
 	s := &a.settings
 	k.group("歌词内容", func() {
-		k.row("原文下方", "意译是翻译，音译是日语、韩语等的读音；播放页歌词上方和播放栏的翻译按钮也能切换", func() {
-			under := a.lyricUnder()
-			a.segmentedControl(k.c.Key("lyric-under"), &under, lyricUnderLabels, true, a.setLyricUnder)
+		k.row("原文下方", "翻译、音译与双语字幕在新播放视觉器和外观面板共享", func() {
+			labels := make([]string, len(foliaSubtitleOptions))
+			for i, o := range foliaSubtitleOptions {
+				labels[i] = o.label
+			}
+			k.choose("folio-lyric-under", "原文下方", foliaChoiceLabel(foliaSubtitleOptions, s.Visualizer.SubtitleMode), labels, func(i int) {
+				a.setFoliaVisualizer(func(v *foliaPlaybackSettings) { v.SubtitleMode = foliaSubtitleOptions[i].id })
+			})
 		})
 		k.row("整行亮起", "打开后当前这一行整行一起亮起；关闭时跟唱高亮，唱到哪里亮到哪里（逐字）", func() {
 			k.toggle("np-words", "整行亮起", &s.NpWholeLines, false, nil)
@@ -317,14 +296,11 @@ func (a *app) settingsLyricsPage(k *settingsKit) {
 		k.row("热评模式", "歌词处换成这首歌的热门评论，一条接一条地轮换", func() {
 			// Turned on, it shows them all along; those who had them in
 			// the quiet parts only keep that.
-			k.toggle("hot-comments", "热评模式", &s.HotComments, false, func() { s.HotAll = s.HotComments })
+			k.toggle("hot-comments", "启用热评模式", &s.HotComments, false, func() { s.HotAll = s.HotComments })
 		})
 		k.sub("仅在间奏时显示热评", "只在前奏、间奏与尾奏时显示热评，有歌词的地方照常显示歌词", s.HotComments, func() {
 			quiet := !s.HotAll
 			k.toggle("hot-quiet", "仅在间奏时显示热评", &quiet, false, func() { s.HotAll = !quiet })
-		})
-		k.row("高清动态文字", "提升流光、云阶歌词放大和旋转时的清晰度，可能略微增加资源占用", func() {
-			k.toggle("stage-hires", "高清动态文字", &s.StageHiRes, false, nil)
 		})
 	})
 	k.group("桌面歌词", func() {
@@ -387,11 +363,11 @@ const (
 // its own.
 func (s *settings) material() int {
 	switch {
-	case s.GlobalGlass:
+	case s.GlobalGlass && !s.BarFrost:
 		return materialGlass
-	case s.SidebarGlass && s.MainGlass && s.LiquidGlass && s.GlassPanels && !s.MenuPlain && !s.DialogPlain && !s.AnalysisPlain:
+	case s.SidebarGlass && s.MainGlass && s.LiquidGlass && s.GlassPanels && !s.GlobalGlass && !s.BarFrost && !s.MenuPlain && !s.DialogPlain && !s.AnalysisPlain:
 		return materialCover
-	case !s.SidebarGlass && !s.MainGlass && !s.LiquidGlass && !s.GlassPanels:
+	case !s.GlobalGlass && !s.SidebarGlass && !s.MainGlass && !s.LiquidGlass && !s.GlassPanels:
 		return materialFlat
 	}
 	return -1
@@ -450,6 +426,7 @@ func (a *app) materialGroup(k *settingsKit) {
 				s.GlobalGlass, s.SidebarGlass, s.MainGlass, s.LiquidGlass, s.GlassPanels = false, false, false, false, false
 				s.MenuPlain, s.DialogPlain, s.AnalysisPlain = false, false, false
 			case materialCover:
+				s.BarFrost = false
 				s.GlobalGlass, s.SidebarGlass, s.MainGlass, s.LiquidGlass, s.GlassPanels = false, true, true, true, true
 				s.MenuPlain, s.DialogPlain, s.AnalysisPlain = false, false, false
 				a.leavePowerSaver()
@@ -502,9 +479,9 @@ func (a *app) materialGroup(k *settingsKit) {
 			k.sub("主界面封面色背景", "", true, func() {
 				part("main-glass", "主界面封面色背景", &s.MainGlass, coverOn(&s.MainGlass))
 			})
-			k.sub("悬浮播放栏", "关闭后贴着窗口底边", true, func() {
+			k.sub("传统播放栏悬浮", "仅宽窗口传统列表；关闭后贴底。海报墙和播放页保留固定悬浮胶囊", true, func() {
 				floats := !s.BarDocked
-				k.toggle("bar-floats", "悬浮播放栏", &floats, false, func() { s.BarDocked = !floats })
+				k.toggle("bar-floats", "传统播放栏悬浮", &floats, false, func() { s.BarDocked = !floats })
 			})
 			// Each place is plain (默认), in liquid glass, which bends at its
 			// rim and thickens over what is busy, or in frosted. 玻璃播放栏 and
@@ -555,6 +532,26 @@ func (a *app) materialGroup(k *settingsKit) {
 					liquid(i == 1)
 				}
 			}
+			// One real material preference feeds the three transport hosts.
+			k.sub("播放栏玻璃", "经典、海报墙、播放页共用。跟随整体材质时使用实际封面色或液态玻璃；也可独立选纯色或毛玻璃", true, func() {
+				i := 0
+				if s.GlobalGlass || s.LiquidGlass {
+					i = 1
+					if s.BarFrost {
+						i = 2
+					}
+				}
+				if k.pick("bar-glass-kind", "播放栏玻璃", &i, "纯色", "跟随材质", "毛玻璃") {
+					if i == 0 {
+						leaveGlobal()
+					}
+					s.LiquidGlass, s.BarFrost = i > 0, i == 2
+					if i > 0 {
+						a.leavePowerSaver()
+					}
+					a.changed()
+				}
+			})
 			placeGlazed := func(scene glassScene) bool {
 				return s.GlobalGlass || s.GlassPanels && !*s.plainOf(scene)
 			}
@@ -571,7 +568,7 @@ func (a *app) materialGroup(k *settingsKit) {
 					k.toggle("ignore-system-transparency", "无视系统透明效果设置", &s.IgnoreSystemTransparency, false, nil)
 				})
 			}
-			refractive := false
+			refractive := (s.GlobalGlass || (s.LiquidGlass && !s.MainGlass && !s.SidebarGlass)) && !s.BarFrost
 			for _, scene := range []glassScene{sceneMenu, sceneDialog} {
 				refractive = refractive || s.glassIn(scene) && !s.frosted(scene)
 			}
@@ -600,9 +597,6 @@ func (a *app) materialGroup(k *settingsKit) {
 		} else {
 			drawer(c, "material-parts", open, parts)
 		}
-		k.row("封面上的顶部遮罩", "在有封面的页面顶部铺一层淡淡的底色，让右上角的最小化、关闭按钮看得更清楚", func() {
-			k.toggle("top-veil", "封面上的顶部遮罩", &s.TopVeil, false, nil)
-		})
 		k.row("省电模式", "一键关闭玻璃、封面旋转、微光和动态背景；再关一次恢复原样", func() {
 			on := s.PowerSaver
 			if settingSwitch(c.Key("power-saver"), &on).Label("省电模式").Changed() {
@@ -638,8 +632,8 @@ func (a *app) settingsAppearancePage(k *settingsKit) {
 			})
 		}
 		spin := a.motion == motionFull
-		k.rowOf(settingRow{label: "封面旋转", desc: "播放时让播放栏封面旋转，需要完整界面动画", keep: !spin}, func() {
-			k.toggle("bar-spin", "播放栏封面旋转", &s.BarSpin, !spin, a.leavePowerSaver)
+		k.rowOf(settingRow{label: "传统播放栏封面旋转", desc: "宽窗口传统播放栏播放时旋转封面，需要完整界面动画；新版固定胶囊与播放页不受此开关影响", keep: !spin}, func() {
+			k.toggle("bar-spin", "传统播放栏封面旋转", &s.BarSpin, !spin, a.leavePowerSaver)
 		})
 	})
 	k.group("文字", func() {
@@ -659,10 +653,11 @@ func (a *app) settingsAppearancePage(k *settingsKit) {
 
 func (a *app) settingsHomePage(k *settingsKit) {
 	s := &a.settings
+	a.settingsBrowseMode(k)
 	k.group("侧边栏", func() {
+		a.settingsBookNavigation(k)
 		a.sideSettings(k)
-		k.rowOf(settingRow{label: "侧边栏大小", desc: "歌单、专辑的封面和文字大小",
-			tip: "拖动侧边栏右边缘可以调整宽度，双击边缘恢复"}, func() {
+		k.rowOf(settingRow{label: "侧边栏大小", desc: "二级书脊中的歌单、专辑封面、行高及文字大小；整体书脊宽度随窗口自适应"}, func() {
 			labels := make([]string, len(sidebarSizes))
 			i := 0
 			for j, sz := range sidebarSizes {

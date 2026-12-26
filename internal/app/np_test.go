@@ -2,6 +2,7 @@ package app
 
 import (
 	"fmt"
+	"image"
 	"testing"
 	"time"
 
@@ -11,38 +12,59 @@ import (
 )
 
 func TestNowPlayingClosesAsOneLayer(t *testing.T) {
-	a := newTestApp()
-	a.settings = defaultSettings()
-	tr := netease.Track{ID: 1, Name: "宝船", Artists: []netease.Artist{{Name: "DOUDOU"}}, Duration: 200000}
-	a.pl.Cue([]netease.Track{tr})
-	a.pl.SetLyrics(nil)
-	tt := ui.NewTester(a.view, 1200, 800)
-	tt.SetDark(false)
-	a.nowPlaying = true
-	tt.Frame()
-	tt.Advance(time.Second)
-	tt.Frame()
-	if !tt.HasText("选歌") {
-		t.Fatal("now playing did not open")
-	}
-	// Mid-way out, it still covers the page and the sidebar alike.
-	a.nowPlaying = false
-	tt.Frame()
-	tt.Advance(60 * time.Millisecond)
-	tt.Frame()
-	img := tt.Image()
-	sx, sy := img.Bounds().Dx(), img.Bounds().Dy()
-	dark := func(x, y float32) bool {
-		r, g, b, _ := img.At(int(x*float32(sx)/1200), int(y*float32(sy)/800)).RGBA()
-		return (r+g+b)/3 < 0x9000
-	}
-	if !dark(900, 400) || !dark(100, 400) {
-		t.Errorf("page %v, sidebar %v: the closing layer should cover both", dark(900, 400), dark(100, 400))
-	}
-	tt.Advance(2 * time.Second)
-	tt.Frame()
-	if tt.HasText("选歌") {
-		t.Error("now playing still shows after closing")
+	for _, dark := range []bool{false, true} {
+		a := studioFixture(false)
+		a.settings.BrowseWall = false
+		a.nowPlaying = false
+		tt := ui.NewTester(a.view, 1200, 800)
+		tt.SetDark(dark)
+		settle(tt)
+		grab := func() *image.RGBA {
+			im := tt.Image()
+			clone := image.NewRGBA(im.Bounds())
+			copy(clone.Pix, im.Pix)
+			return clone
+		}
+		base := grab()
+		a.nowPlaying = true
+		settle(tt)
+		opened := grab()
+		if !a.npImmersiveActive() || a.npK != 1 || a.npFlying() {
+			t.Fatal("single Still scene did not open")
+		}
+		a.nowPlaying = false
+		tt.Frame()
+		tt.Advance(100 * time.Millisecond)
+		tt.Frame()
+		mid := grab()
+		if a.npK <= 0 || a.npK >= 1 {
+			t.Fatal("no actual mid-closing frame")
+		}
+		// Real render, across both sides: the new page is simultaneously
+		// fading over the book and the ordinary content, not cropping one
+		// half or switching surfaces at different times. No dark-only
+		// threshold because the user can now choose a light Still scene.
+		diff := func(a, b *image.RGBA, l, r int) float64 {
+			var v int
+			for y := 200; y < 520; y += 6 {
+				for x := l; x < r; x += 6 {
+					p, q := a.RGBAAt(x, y), b.RGBAAt(x, y)
+					v += int(abs32(float32(p.R)-float32(q.R)) + abs32(float32(p.G)-float32(q.G)) + abs32(float32(p.B)-float32(q.B)))
+				}
+			}
+			return float64(v)
+		}
+		for _, leaf := range [][2]int{{20, 180}, {900, 1170}} {
+			full := diff(base, opened, leaf[0], leaf[1])
+			part := diff(base, mid, leaf[0], leaf[1])
+			if full < 100 || part < full*.04 || part > full*1.1 {
+				t.Fatalf("dark=%v leaf=%v partial/full changes %.0f / %.0f, k=%v", dark, leaf, part, full, a.npK)
+			}
+		}
+		settle(tt)
+		if a.nowPlaying || a.npK != 0 || tt.HasText("选歌") {
+			t.Fatal("closing layer remained")
+		}
 	}
 }
 
@@ -52,6 +74,8 @@ func TestGlobalGlassFadesPageBehindLyrics(t *testing.T) {
 	a := newTestApp()
 	a.settings = defaultSettings()
 	a.settings.GlobalGlass = true
+	a.settings.BrowseWall = false
+	a.route = route{page: pageWhaleLibrary}
 	a.pl.Cue([]netease.Track{{ID: 1, Name: "宝船", Duration: 200000}})
 	tt := ui.NewTester(a.view, 1100, 700)
 	tt.SetDark(true)
@@ -168,8 +192,8 @@ func TestQueueStaysAsATrackIsPlayed(t *testing.T) {
 // crashed on start when the choice asked the player what played.
 func TestLyricsPaneBeforePlayer(t *testing.T) {
 	a := &app{settings: settings{LyricsStage: true}}
-	if pane := a.lyricsPaneChosen(); pane != paneStage {
-		t.Errorf("pane %d", pane)
+	if pane := a.lyricsPaneChosen(); pane != paneLyrics {
+		t.Errorf("visualizer choice unexpectedly opened an old pane %d", pane)
 	}
 }
 
@@ -254,45 +278,52 @@ func TestCmdNumberChoosesTab(t *testing.T) {
 	}
 }
 
-// Now Playing's tabs stay where they are going from one pane to another,
-// and as the comments' count changes: the lyrics, the queue and the
-// comments had them over the pane, and the stage and the wall at the top
-// on the right, where a longer count pushed the others along.
-func TestNowPlayingTabsStayPut(t *testing.T) {
+// The user approved removing every old top mode tab. The single back
+// circle is now the stable anchor, including when explicitly selecting
+// an old style via keyboard and as unrelated count data change.
+func TestNowPlayingMinimalReturnStaysPut(t *testing.T) {
 	a := newTestApp()
 	a.settings = defaultSettings()
-	a.pl.Cue([]netease.Track{{ID: 1, Name: "一", Duration: 200000}})
+	a.settings.NpCalm = false
+	a.settings.Visualizer.AlwaysBack = true // explicit source setting
+	a.pl.Cue([]netease.Track{{ID: 880090, Name: "Synthetic stage switch", Duration: 200000}})
 	a.pl.SetLyrics(nil)
 	a.nowPlaying = true
 	tt := ui.NewTester(a.view, 1200, 800)
-	settle := func() {
-		tt.Frame()
-		tt.Advance(time.Second)
-		tt.Frame()
+	tt.SetPreferences(ui.Preferences{ReduceMotion: true})
+	tt.Move(700, 400)
+	settle(tt)
+	back, ok := tt.Find("返回")
+	if !ok || back.W <= 0 {
+		t.Fatal("no new return circle")
 	}
-	settle()
-	first, ok := tt.Find("歌词")
-	if !ok {
-		t.Fatal("no 歌词 tab")
-	}
-	for _, tab := range []string{"律动", "选歌", "歌词"} {
-		tt.Click(tab)
-		settle()
-		if a.npPane == paneLyrics && tab != "歌词" {
-			t.Fatalf("%s was not chosen", tab)
+	check := func() {
+		t.Helper()
+		settle(tt)
+		r, ok := tt.Find("返回")
+		if !ok || r != back {
+			t.Fatalf("return circle moved %+v -> %+v", back, r)
 		}
-		if r, _ := tt.Find("歌词"); r.X != first.X || r.Y != first.Y {
-			t.Errorf("on %s the 歌词 tab is at %v,%v, was at %v,%v", tab, r.X, r.Y, first.X, first.Y)
+		for _, label := range []string{"歌词", "律动", "选歌"} {
+			if r, ok := tt.Find(label); ok && r.W > 0 && r.H > 0 {
+				t.Fatalf("obsolete tab %q is still in the accessibility tree", label)
+			}
 		}
 	}
-	for _, pane := range []int{paneStage, paneLyrics} {
-		a.npPane = pane
-		a.comments.loaded, a.comments.total = true, 0
-		settle()
-		a.comments.total = 12345678
-		settle()
-		if r, _ := tt.Find("歌词"); r.X != first.X || r.Y != first.Y {
-			t.Errorf("in pane %d, with the count, the 歌词 tab is at %v,%v, was at %v,%v", pane, r.X, r.Y, first.X, first.Y)
+	check()
+	for i, style := range []string{"still", "classic", "monet", "still"} {
+		key := ui.Key1
+		if style == "classic" {
+			key = ui.Key2
+		} else if style == "monet" {
+			key = ui.Key3
 		}
+		tt.Key(ui.Cmd, key)
+		settle(tt)
+		if a.npPane != paneLyrics || a.foliaStyle() != style {
+			t.Fatalf("keyboard style %d did not select shared visual %s", i, style)
+		}
+		a.comments.loaded, a.comments.total = true, 12345678
+		check()
 	}
 }

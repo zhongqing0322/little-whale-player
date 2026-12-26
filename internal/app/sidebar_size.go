@@ -18,6 +18,9 @@ const (
 // sideWidth is the sidebar's width in a window w wide: what the listener
 // dragged it to, or its own, narrowed to leave the page its room.
 func (a *app) sideWidth(w float32) float32 {
+	if a.wallDetailRoom > 0 {
+		return max(0, w-a.wallDetailRoom)
+	}
 	sw := float32(a.settings.SidebarWidth)
 	if sw <= 0 {
 		sw = sidebarWidth

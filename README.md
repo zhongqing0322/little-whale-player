@@ -2,6 +2,14 @@
 
 Whale（原 Little Whale Player / 小鲸鱼播放器）是一款基于 Cloudy 二次开发的原生桌面音乐播放器，使用 Go 和 MyGo 构建。将本地音乐、网易云音乐、QQ 音乐和 bilibili 音频整合到同一个客户端。
 
+## Whale 4.0
+
+- 新增封面墙模式。经典列表和封面墙共用曲库与播放队列，切换时保留播放状态。支持拖动浏览、缩放、聚焦海报和定位当前歌曲。
+- 重做播放页。控制中心整合封面、控制、队列和歌词，提供九种歌词样式、六类背景、影厅场景和封面取色。
+- 本地、网易云音乐、QQ 音乐和 bilibili 的浏览入口重新编排。三个在线平台独立搜索，bilibili 视频显示 UP 主、播放量和时长，向下滚动继续加载。
+
+选歌与播放页的交互设计参考了 [Folia](https://github.com/chthollyphile/folia-major)。原生渲染使用仓库内的 [MyGo 分支](third_party/mygo-whale-residency/README-WHALE-RESIDENCY.md)。
+
 ## 功能
 
 - 本地曲库支持添加文件夹并扫描子目录，也支持批量导入单曲。导入时逐首匹配同目录下的同名 LRC，歌曲菜单保留手动选择歌词的入口。
@@ -13,11 +21,11 @@ Whale（原 Little Whale Player / 小鲸鱼播放器）是一款基于 Cloudy �
 - 在「设置 → 侧栏 → 歌单与收藏夹 → 歌单与收藏夹管理」统一管理网易云、QQ、bilibili 和本地歌单的侧栏显示，支持搜索、隐藏与恢复。隐藏设置按账号保存，不删除歌单或收藏内容，现有的新建和添加入口保留。
 - 顶部搜索与窗口工具栏保持固定，歌曲列表独立滚动，边缘使用柔和过渡。本地音乐可从曲库移除，保留磁盘原文件；自建歌单内仅移出该歌单。
 
-3.1 的完整更新内容见 [更新记录](CHANGELOG.md)。
+4.0 的完整更新内容见 [更新记录](CHANGELOG.md)。
 
 ## Windows 下载与升级
 
-[下载 Whale 3.1 安装包](https://github.com/zhongqing0322/little-whale-player/releases/download/v3.1/Whale-3.1-Windows-x64-Setup.exe) · [程序 ZIP](https://github.com/zhongqing0322/little-whale-player/releases/download/v3.1/Whale-3.1-Windows-x64.zip) · [发布说明与校验文件](https://github.com/zhongqing0322/little-whale-player/releases/tag/v3.1)
+[下载 Whale 4.0 安装包](https://github.com/zhongqing0322/little-whale-player/releases/download/v4.0/Whale-4.0-Windows-x64-Setup.exe) · [程序 ZIP](https://github.com/zhongqing0322/little-whale-player/releases/download/v4.0/Whale-4.0-Windows-x64.zip) · [发布说明与校验文件](https://github.com/zhongqing0322/little-whale-player/releases/tag/v4.0)
 
 覆盖安装会沿用 Windows 登记的原安装位置，仅更新程序与资源，保留歌曲、歌单、账号和听歌统计。安装前请从托盘菜单退出 Whale，等待当前统计保存；安装器不会强制结束播放器。首次安装默认使用当前用户的 `%LOCALAPPDATA%\Programs\Whale`，可在安装页选择目录。桌面、开始菜单和安装目录快捷方式均带 `--show` 参数。
 

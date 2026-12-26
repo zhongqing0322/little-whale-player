@@ -104,18 +104,23 @@ func TestTopBarMiniButton(t *testing.T) {
 	defer func() { onShowMini = orig }()
 	for _, width := range []int{880, 1440} {
 		a := playerBarLayoutApp()
+		a.settings.BrowseWall = false
 		opened := 0
 		onShowMini = func(*app) { opened++ }
 		tt := playerBarTester(a, width)
-		// The top bar is built before the player bar, whose button this is not.
-		mini, _ := tt.Find("迷你窗口")
-		settings := barElement(t, tt, "设置")
-		if mini.W == 0 || mini.Y > 60 || mini.X+mini.W > settings.X {
-			t.Fatalf("%d: no mini button left of settings in the top bar: mini=%+v settings=%+v", width, mini, settings)
+		// Mini window remains in the real classic top bar; the shared
+		// primary gear now directly opens settings without an extra menu.
+		if err := tt.Click("迷你窗口"); err != nil {
+			t.Fatal(err)
 		}
-		tt.ClickAt(mini.X+mini.W/2, mini.Y+mini.H/2)
 		if opened != 1 {
 			t.Fatalf("%d: clicking it opened the mini window %d times", width, opened)
+		}
+		if err := tt.Click("书脊设置"); err != nil {
+			t.Fatal(err)
+		}
+		if !a.settingsView.open || a.menu.open {
+			t.Fatalf("%d: settings entry didn't open settings", width)
 		}
 	}
 }

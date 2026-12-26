@@ -72,6 +72,7 @@ func (a *app) scrubber(c *ui.Context, st *scrubState, track, fill ui.Color, heig
 		}
 		return false
 	})
+	a.noteDockKeyFocus(s)
 	pressed := st.held
 	switch {
 	case pressed:
@@ -361,6 +362,10 @@ func (a *app) tickTimes(c *ui.Context) {
 // pointer has left both; a click keeps it open until a click elsewhere.
 func (a *app) volumeButton(c *ui.Context, color ui.Color, size float32) {
 	b := iconButton(c.Key("volume-button"), crisp(volumeIcon(a.volume)), size, color, "音量").Size(size+18, size+18)
+	a.noteDockKeyFocus(b)
+	if a.browseShell.transport.passive {
+		return
+	} // no popover from inert morph contents
 	h := &a.volumeHover
 	now := c.Now()
 	if b.Clicked() {
@@ -549,6 +554,9 @@ func (a *app) transportRow(c *ui.Context, color, dim, on ui.Color, size float32,
 		}
 		play := playButton(c.Key("play"), pl.Playing(), size*1.25, color)
 		a.playSpot = play.LayoutBounds()
+		if a.browseShell.transport.passive {
+			play.Opacity(0)
+		}
 		if a.playFlies != nil {
 			a.playFlies(play)
 		}
@@ -596,6 +604,12 @@ const (
 
 // playerBar runs along the foot of the content.
 func (a *app) playerBar(c *ui.Context, foreground float32) {
+	a.playerBarRender(c, foreground, false)
+}
+
+// The mode morph has a single, separately animated backing surface.
+// Its inert classic contents are laid out exactly as the static endpoint.
+func (a *app) playerBarRender(c *ui.Context, foreground float32, bodyOnly bool) {
 	p := a.pal
 	pl := a.pl
 	tr := pl.Current()
@@ -659,17 +673,25 @@ func (a *app) playerBar(c *ui.Context, foreground float32) {
 		middle, sideGrow = 160, 0
 	}
 	bar := ui.Row(c).Absolute().Gap(gap).AlignItems(ui.Center)
-	a.barBox = bar.LayoutBounds()
-	if floats && !a.settings.PowerSaver && (!a.sysOpaque || a.settings.IgnoreSystemTransparency) {
-		a.frostPlayerBar(bar)
+	if bodyOnly {
+		bar.Left(0).Right(0).Top(0).Bottom(0).Inert()
+		if floats {
+			bar.Padding(0, 20, 0, glassBarInset)
+		} else {
+			bar.PaddingX(20)
+		}
 	} else {
-		a.plainPane(bar, false)
-	}
-	if floats {
-		bar.Left(glassBarSide).Right(glassBarSide).Bottom(glassBarFoot).Height(barHeight).Padding(0, 20, 0, glassBarInset).
-			Radius(playerBarRadius).Shadow(0, 3, 12, -3, p.cardShade)
-	} else {
-		bar.Left(0).Right(0).Bottom(0).Height(playerBarHeight).PaddingX(20)
+		a.barBox = bar.LayoutBounds()
+		radius := float32(0)
+		if floats {
+			radius = playerBarRadius
+		}
+		a.paintTransportSurface(bar, p.dark, p.bg, radius, 1, floats)
+		if floats {
+			bar.Left(glassBarSide).Right(glassBarSide).Bottom(glassBarFoot).Height(barHeight).Padding(0, 20, 0, glassBarInset)
+		} else {
+			bar.Left(0).Right(0).Bottom(0).Height(playerBarHeight).PaddingX(20)
+		}
 	}
 	bar.Children(func() {
 		// What plays, with the heart and the comments.
@@ -762,12 +784,15 @@ func (a *app) playerBar(c *ui.Context, foreground float32) {
 				return
 			}
 			ui.Row(c).Gap(10).AlignItems(ui.Center).Margin(-4, 0, 0, 0).Children(func() {
-				ui.Text(c, clock(pl.Position())).FontSize(10.5).FontFeatures("tnum").TextColor(faint).Width(34).TextAlign(ui.End)
+				ui.Text(c, clock(pl.Position())).FontSize(10.5).FontFeatures("tnum").TextColor(faint).Width(34).TextAlign(ui.End).Opacity(b2f(!bodyOnly))
 				scrub := a.scrubber(c.Key("bar-scrub"), &a.barScrub, track, p.text.Alpha(0.75), 14, p.accent).Grow(1)
 				a.barSpot.scrub = scrub.LayoutBounds()
+				if bodyOnly {
+					scrub.Opacity(0)
+				}
 				a.barSpot.radius, a.barSpot.track, a.barSpot.fill, a.barSpot.smoke = cover, track, p.text.Alpha(0.75), p.accent
 				a.lifted(scrub)
-				ui.Text(c, clock(pl.Duration())).FontSize(10.5).FontFeatures("tnum").TextColor(faint).Width(34)
+				ui.Text(c, clock(pl.Duration())).FontSize(10.5).FontFeatures("tnum").TextColor(faint).Width(34).Opacity(b2f(!bodyOnly))
 			})
 		})
 

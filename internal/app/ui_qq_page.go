@@ -17,30 +17,33 @@ import (
 // songs of the one open. Read when the page first shows, as the session
 // makes its request.
 type qqLib struct {
-	edit                      qqPlaylistEdit
-	home                      qqHomeBrowse
-	collection, artist        *qqCollection
-	qqResults                 qqmusic.SearchResult
-	searchLoaded              bool
-	openPrivate               bool
-	daily                     qqDailyRecommendations
-	likes                     map[int64]*qqLikeState
-	membership                qqmusic.Membership
-	availability              map[int64]qqAvailability
-	query, resultError        string
-	searchRoute               route
-	searchMode, searching     bool
-	result                    []netease.Track
-	searchOffset, searchTotal int
-	searchSource              qqmusic.SearchSource
-	searchVersion             uint64
-	accountVersion            uint64
-	uid                       int64
-	made                      []qqmusic.Playlist
-	saved                     []qqmusic.Playlist
-	loaded                    bool
-	loading                   bool
-	err                       string
+	edit                               qqPlaylistEdit
+	home                               qqHomeBrowse
+	collection, artist                 *qqCollection
+	qqResults                          qqmusic.SearchResult
+	searchLoaded                       bool
+	openPrivate                        bool
+	daily                              qqDailyRecommendations
+	likes                              map[int64]*qqLikeState
+	membership                         qqmusic.Membership
+	availability                       map[int64]qqAvailability
+	query, resultError                 string
+	searchRoute                        route
+	searchMode, searching              bool
+	result                             []netease.Track
+	searchOffset, searchTotal          int
+	searchSource                       qqmusic.SearchSource
+	searchVersion                      uint64
+	accountVersion                     uint64
+	uid                                int64
+	made                               []qqmusic.Playlist
+	saved                              []qqmusic.Playlist
+	loaded                             bool
+	loading                            bool
+	err                                string
+	libraryRequest                     uint64
+	libraryCancel                      context.CancelFunc
+	libraryChecking, libraryNeedsLogin bool
 
 	openID                       int64
 	openName                     string
@@ -58,106 +61,19 @@ type qqLib struct {
 	renderedLength               int
 }
 
-// qqPage lists the account's playlists: those it made, then those it saved.
+// qqPage handles real search/collection features. The provider root is
+// a brief shared loading/guide state in classic mode; the poster host
+// displays its real collection cards independently.
 func (a *app) qqPage(c *ui.Context) {
-	l := &a.qql
 	if isQQCollection(a.route) {
 		a.qqCollectionPage(c)
 		return
 	}
-	if l.searchMode && a.route.query != "" {
+	if a.qql.searchMode && a.route.query != "" {
 		a.qqSearchPage(c)
 		return
 	}
-	a.loadQQPlaylists()
-	p := a.pal
-	top, bottom := a.insets(c)
-	ui.Scroll(c.Key("qq")).TrackScroll(&a.pageScroll).Grow(1).
-		Padding(top+pageGap, pagePad, bottom+48, pagePad).ScrollbarInsets(top, 0, bottom, 0).Children(func() {
-		a.heading(c, "QQ 音乐", qqName)
-		a.qqSearchBar(c)
-		if qqName == "" {
-			if ui.Button(c.Key("qq-login"), "扫码登录").Clicked() {
-				a.openSettingsAt(settingsAccount)
-			}
-			return
-		}
-		if l.err != "" {
-			ui.Text(c, l.err).FontSize(12.5).TextColor(p.muted)
-			if ui.Button(c.Key("qq-retry"), "重试").Clicked() {
-				l.err = ""
-			}
-			return
-		}
-		if !l.loaded {
-			ui.Text(c, "正在读取歌单…").FontSize(12.5).TextColor(p.muted)
-			return
-		}
-		fill, edge := a.cardColors()
-		for _, group := range []struct {
-			title string
-			list  []qqmusic.Playlist
-		}{{"创建的歌单", l.made}, {"收藏的歌单", l.saved}} {
-			if len(group.list) == 0 {
-				continue
-			}
-			a.section(c, group.title)
-			ui.Column(c).Gap(0).Radius(14).Background(fill).Border(1, edge).Clip().Children(func() {
-				for _, pl := range group.list {
-					playlist := pl
-					row := ui.ButtonBase(c.Key("qq-pl-"+fmt.Sprint(playlist.ID))).Height(52).Padding(0, 14).Gap(12).AlignItems(ui.Center)
-					if row.Hovered() {
-						row.Background(p.hover)
-					}
-					row.Children(func() {
-						a.cover(c, qqCover(playlist), 80, 36, 6)
-						ui.Column(c).Gap(2).Grow(1).MinWidth(0).Children(func() {
-							ui.Text(c, playlist.Name).FontSize(13).FontWeight(500)
-							ui.Text(c, fmt.Sprintf("%d 首歌曲", playlist.TrackCount)).FontSize(11.5).TextColor(p.muted)
-						})
-					})
-					if row.Clicked() {
-						a.openQQPlaylist(playlist)
-					}
-				}
-			})
-		}
-		if len(l.made)+len(l.saved) == 0 {
-			a.empty(c, "这个 QQ 音乐账号里还没有歌单")
-		}
-	})
-}
-
-func (a *app) loadQQPlaylists() {
-	l := &a.qql
-	if qqName != "" && !l.loaded && !l.loading && l.err == "" {
-		l.loading = true
-		version := l.accountVersion
-		go func() {
-			profile, err := qqmusic.Account()
-			if err != nil || profile == nil {
-				a.post(func() {
-					if version == l.accountVersion {
-						l.loading, l.err = false, "QQ 音乐账号资料读取失败"
-					}
-				})
-				return
-			}
-			made, saved, err := qqmusic.UserPlaylists(profile.UserID)
-			a.post(func() {
-				if version != l.accountVersion {
-					return
-				}
-				l.loading = false
-				if err != nil {
-					l.err = "QQ 音乐歌单读取失败，可稍后重试"
-					return
-				}
-				a.applyQQProfile(profile)
-				l.uid, l.made, l.saved, l.loaded, l.err = profile.UserID, made, saved, true, ""
-			})
-		}()
-	}
+	a.classicOnlineRoot(c, browseQQ)
 }
 
 func (a *app) qqSidebarPlaylists(c *ui.Context, title string, lists []qqmusic.Playlist, collapsed *bool, create ...func()) {
@@ -281,26 +197,6 @@ func qqTracks(songs []qqmusic.Track) []netease.Track {
 			Artists: qqArtists(song.Artists), Album: netease.Album{Name: song.Album.Name, PicURL: qqCoverOf(song)}})
 	}
 	return tracks
-}
-
-func (a *app) qqSearchBar(c *ui.Context) {
-	l := &a.qql
-	ui.Row(c.Key("qq-search-bar")).AlignItems(ui.Center).Gap(8).Children(func() {
-		field := ui.TextInput(c.Key("qq-query"), &l.query).Placeholder("搜索 QQ 音乐歌曲").Grow(1)
-		submit := ui.Button(c.Key("qq-submit"), "搜索")
-		if query := strings.TrimSpace(l.query); query != "" && (field.Submitted() || submit.Clicked()) {
-			a.openQQSearch(query)
-		}
-		if qqName != "" && ui.Button(c.Key("qq-daily"), "每日推荐").Clicked() {
-			a.open(route{page: pageDaily, text: dailyQQSource})
-		}
-		if l.searchMode && ui.Button(c.Key("qq-library"), "返回歌单").Clicked() {
-			l.searchMode = false
-			l.searchVersion++
-			a.pageScroll.Y = 0
-			a.trackList.ScrollTo(0, ui.Start)
-		}
-	})
 }
 
 func (a *app) openQQSearch(query string) {

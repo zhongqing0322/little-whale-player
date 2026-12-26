@@ -114,6 +114,9 @@ func (a *app) playWallFound() {
 	id := queue[i].ID
 	play := func() {
 		if q := a.pl.Queue(); i < len(q) && q[i].ID == id {
+			if a.npPane == paneWall && !a.wallState.grid {
+				a.wallState.poster.followPlaying()
+			}
 			a.closeWallFind()
 			a.pl.Jump(i)
 		}

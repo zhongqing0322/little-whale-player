@@ -56,9 +56,19 @@ const markExplicit = 1 << 20
 // Explicit reports whether NetEase marks the album explicit.
 func (al *Album) Explicit() bool { return al.Mark&markExplicit != 0 }
 
+// LibraryOrigin is optional native queue provenance. It is not provider
+// metadata; only copies entering the listener's local queue carry it.
+type LibraryOrigin struct {
+	Kind    string `json:"kind"`
+	ID      string `json:"id,omitempty"`
+	Account int64  `json:"account,omitempty"`
+	Nth     int    `json:"nth"`
+}
+
 type Track struct {
-	BiliViews     int64 `json:"-"`
-	BiliPublished int64 `json:"-"`
+	LibraryOrigin *LibraryOrigin `json:"-"`
+	BiliViews     int64          `json:"-"`
+	BiliPublished int64          `json:"-"`
 
 	Provider       string   `json:"provider,omitempty"`
 	BiliBVID       string   `json:"biliBvid,omitempty"`

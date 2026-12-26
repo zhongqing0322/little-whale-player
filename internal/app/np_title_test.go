@@ -30,11 +30,12 @@ func TestNowPlayingTitleFlightNoColorOrHandoverFlash(t *testing.T) {
 			a.art.add(netease.Sized(url, 600)+"#backdrop", art)
 			a.art.add(netease.Sized(url, 600), art)
 			tr := netease.Track{
-				ID:       101,
-				Name:     "NIB",
-				Duration: 366000,
-				Artists:  []netease.Artist{{ID: 1, Name: "Black Sabbath"}},
-				Album:    netease.Album{ID: 1, Name: "Under Wheels of Confusion", PicURL: url},
+				ID:        101,
+				ProgramID: 101,
+				Name:      "NIB",
+				Duration:  366000,
+				Artists:   []netease.Artist{{ID: 1, Name: "Black Sabbath"}},
+				Album:     netease.Album{ID: 1, Name: "Under Wheels of Confusion", PicURL: url},
 			}
 			a.pl.Cue([]netease.Track{tr})
 

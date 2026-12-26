@@ -197,6 +197,12 @@ The tokens are at the top of `ui_expand.go` and `motion_kit.go`. Use them.
   The whole story, the wrong turns and the parameters are in the owner's
   `液体UI经验.md`; read it before extending liquid to anything else.
 
+## Wide Now Playing studio
+
+Whale's wide lyrics view is a native listening room: lyrics or instrumental artwork form the stage, a separate right-side panel shows the record and queue, and the centered floating transport owns time, seek, playback mode and volume. The panel collapses without moving the transport. Short windows omit controls that are already accessible from the dock or top tabs; portrait and narrow layouts keep their earlier responsive arrangement. No extra renderer or Electron runtime is introduced. Folia informed the separation of the musical stage and playback controls, and the poster wall selects/expands artwork independently of playing it.
+
+`TestNowPlayingStudioGeometry`, `TestNowPlayingStudioPanelAndQueue` and `TestNowPlayingStudioFrames` cover the studio with fabricated artwork and lyrics, not the listener's library. Set `NM_FRAMES` to a dedicated directory to inspect the native frames.
+
 ## Checking it
 
 - Look at both themes, a narrow window (about 1100 wide) and a wide one, Now

@@ -140,6 +140,7 @@ const hiddenArtLimit = 8 << 20
 func (c *artCache) setHidden(hidden bool) {
 	c.limit = artLimit
 	if hidden {
+		c.trimWallRecovery()
 		c.limit = hiddenArtLimit
 		if c.size > c.limit {
 			c.trim(c.limit)
